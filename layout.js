@@ -67,10 +67,10 @@
           <div class="footer-brand">
             <div class="footer-logos">
               <div class="footer-logo-card" title="Licenciatura en Negocios Digitales">
-                <img src="./img/LogoActualWebp.webp" alt="Emblema Oficial Negocios Digitales LND" class="footer-logo" width="48" height="48" loading="lazy" />
+                <img src="./img/LogoActualWebp.webp" alt="Emblema Oficial Negocios Digitales LND" class="footer-logo" width="48" height="48" />
               </div>
               <div class="footer-logo-card" title="Iniciativa 3GM2 LND">
-                <img src="./img/LND6Webp.webp" alt="Insignia 3GM2 LND" class="footer-logo" width="44" height="40" loading="lazy" />
+                <img src="./img/LND6Webp.webp" alt="Insignia 3GM2 LND" class="footer-logo" width="44" height="40" />
               </div>
             </div>
             <a class="brand light" href="./index.html">
