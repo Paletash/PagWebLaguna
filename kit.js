@@ -558,55 +558,110 @@
   }
 
   function buildCvWordDoc(sector) {
-    const bodyHtml = `
-      <h1>[TU NOMBRE COMPLETO]</h1>
-      <p class="meta">Ciudad de México / Remoto &middot; [Teléfono] &middot; [correo@ejemplo.com] &middot; linkedin.com/in/tu-perfil &middot; [Enlace a Portafolio]</p>
-      <div class="box">
-        <strong>Plantilla de CV Orientada a Impacto &mdash; OLD-LND 2026</strong><br />
-        <strong>Sector objetivo:</strong> ${sector.fullName} (${sector.vacantes} &middot; Salario ref.: ${sector.salary} &middot; Exp. media: ${sector.exp})<br />
-        <strong>Roles afines:</strong> ${sector.cvTemplate.targetRoles}
-      </div>
+    const primaryRole = sector.cvTemplate.targetRoles.split("·")[0].trim();
+    return `\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="UTF-8" />
+  <title>CV Formato Harvard LND 2026 - ${sector.shortName}</title>
+  <style>
+    @page { size: letter; margin: 0.6in 0.65in; }
+    body { font-family: "Times New Roman", Georgia, serif; color: #000000; font-size: 10.5pt; line-height: 1.32; margin: 0; }
+    .hv-header { text-align: center; margin-bottom: 10pt; }
+    .hv-name { font-size: 15pt; font-weight: bold; letter-spacing: 0.5pt; text-transform: uppercase; margin: 0 0 3pt; }
+    .hv-contact { font-size: 9.5pt; margin: 0; }
+    .hv-guide { font-family: Calibri, Arial, sans-serif; font-size: 9pt; color: #333333; border: 1pt dashed #888888; padding: 6pt 8pt; margin-bottom: 10pt; }
+    h2 { font-size: 10.5pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.4pt; border-bottom: 1pt solid #000000; padding-bottom: 2pt; margin: 11pt 0 5pt; }
+    table.hv-row { width: 100%; border-collapse: collapse; border: 0; margin: 4pt 0 1pt; }
+    table.hv-row td { border: 0; padding: 0; font-size: 10.5pt; vertical-align: baseline; }
+    .hv-right { text-align: right; white-space: nowrap; }
+    .hv-role { font-style: italic; }
+    ul.hv-list { margin: 3pt 0 6pt 16pt; padding: 0; }
+    ul.hv-list li { margin-bottom: 2.5pt; text-align: justify; }
+    p.hv-line { margin: 2pt 0 4pt; }
+  </style>
+</head>
+<body>
+  <div class="hv-guide">
+    <strong>GUÍA RÁPIDA FORMATO HARVARD (BORRA ESTE RECUADRO ANTES DE ENVIAR TU CV):</strong><br />
+    1 página máximo &middot; Sin fotografía, sin íconos ni barras de habilidades &middot; Orden cronológico inverso &middot; Sector objetivo: <strong>${sector.fullName}</strong> (${sector.salary} prom.) &middot; Roles afines: ${sector.cvTemplate.targetRoles}
+  </div>
 
-      <h2>Perfil Profesional</h2>
-      <p><em>Guía de redacción: ${sector.cvTemplate.summaryHint}</em></p>
-      <p>${sector.linkedin.about.split("\n")[0]}</p>
+  <div class="hv-header">
+    <p class="hv-name">[NOMBRE(S) APELLIDO(S)]</p>
+    <p class="hv-contact">Ciudad de México, México &bull; +52 [55 0000 0000] &bull; [nombre.apellido@correo.com] &bull; linkedin.com/in/[tu-perfil] &bull; [portafolio.com]</p>
+  </div>
 
-      <h2>Competencias Clave (Modelo Tripartito OLD-LND 2026)</h2>
-      <table>
-        <tr>
-          <th width="33%">Umbral Basal (Siempre)</th>
-          <th width="34%">Diferenciadores del Sector</th>
-          <th width="33%">Frontera IA 2026</th>
-        </tr>
-        <tr>
-          <td>${sector.linkedin.keywords.siempre.join(", ")}</td>
-          <td>${sector.linkedin.keywords.algunas.join(", ")}</td>
-          <td>${sector.linkedin.keywords.nunca.join(", ")}</td>
-        </tr>
-      </table>
+  <h2>Educación</h2>
+  <table class="hv-row">
+    <tr>
+      <td><strong>[NOMBRE DE TU INSTITUCIÓN / UNIVERSIDAD]</strong></td>
+      <td class="hv-right">Ciudad de México, México</td>
+    </tr>
+    <tr>
+      <td class="hv-role">Licenciatura en Negocios Digitales (LND)</td>
+      <td class="hv-right">Egreso esperado: [Mes Año]</td>
+    </tr>
+  </table>
+  <p class="hv-line"><strong>Cursos relevantes:</strong> Analítica de Negocios, Inteligencia Comercial, Estrategia Digital, Gestión Ágil de Proyectos.</p>
+  <p class="hv-line"><strong>Resumen enfocado (opcional en perfil junior):</strong> ${sector.cvTemplate.summaryHint}</p>
 
-      <h2>Experiencia Aplicada y Proyectos Universitarios</h2>
-      <h3>[Nombre del Proyecto Aplicado / Prácticas Profesionales] &mdash; [Rol desempeñado] ([Mes Año] &ndash; [Mes Año])</h3>
-      <p><em>${sector.cvTemplate.academicProject}</em></p>
-      <p><strong>Viñetas modelo en Modo Empresa (personaliza tus cifras):</strong></p>
-      <ul>
-        ${sector.translations.map((t) => `<li><strong>${t.category}:</strong> ${t.company}</li>`).join("")}
-      </ul>
-      <p><strong>Métricas clave que debes cuantificar:</strong> ${sector.cvTemplate.metricsToInclude.join(" &middot; ")}</p>
+  <h2>Experiencia Aplicada y Proyectos Relevantes</h2>
+  <table class="hv-row">
+    <tr>
+      <td><strong>[Nombre del Proyecto Aplicado o Prácticas Profesionales]</strong></td>
+      <td class="hv-right">Ciudad de México, México</td>
+    </tr>
+    <tr>
+      <td class="hv-role">${primaryRole} (Proyecto Universitario / Prácticas)</td>
+      <td class="hv-right">[Mes Año] &ndash; [Mes Año]</td>
+    </tr>
+  </table>
+  <p class="hv-line"><em>Contexto base sugerido: ${sector.cvTemplate.academicProject}</em></p>
+  <ul class="hv-list">
+    ${sector.translations.map((t) => `<li>${t.company}</li>`).join("")}
+  </ul>
+  <p class="hv-line"><em>Métricas a cuantificar en tus viñetas: ${sector.cvTemplate.metricsToInclude.join("; ")}.</em></p>
 
-      <h2>Formación Académica y Certificaciones</h2>
-      <ul>
-        <li><strong>Licenciatura en Negocios Digitales (LND)</strong> &mdash; [Institución] ([Semestre actual / Año de egreso])</li>
-        <li><strong>Certificaciones sugeridas:</strong> Power BI, Google Analytics 4, Scrum Fundamentals, SQL</li>
-      </ul>
+  <table class="hv-row">
+    <tr>
+      <td><strong>[Segundo Proyecto / Servicio Social / Emprendimiento]</strong></td>
+      <td class="hv-right">Ciudad de México, México</td>
+    </tr>
+    <tr>
+      <td class="hv-role">[Rol desempeñado]</td>
+      <td class="hv-right">[Mes Año] &ndash; [Mes Año]</td>
+    </tr>
+  </table>
+  <ul class="hv-list">
+    <li>[Verbo de acción en pasado] + [herramienta técnica usada] + [resultado cuantificable en %, tiempo o monto $].</li>
+    <li>[Verbo de acción en pasado] + [colaboración con equipo o cliente] + [entregable o mejora alcanzada].</li>
+  </ul>
 
-      <h2>Idiomas</h2>
-      <ul>
-        <li><strong>Español:</strong> Nativo</li>
-        <li><strong>Inglés:</strong> [B1 / B2 / C1] &mdash; <em>Nota OLD-LND 2026: el dominio B2&ndash;C1 representa hasta +96.5% de prima salarial en la muestra.</em></li>
-      </ul>
-    `;
-    return wrapWordDocument(`Plantilla CV LND 2026 - ${sector.shortName}`, bodyHtml);
+  <h2>Liderazgo y Actividades Académicas</h2>
+  <table class="hv-row">
+    <tr>
+      <td><strong>Observatorio Laboral Digital (OLD-LND 2026) &middot; Grupo 3GM2</strong></td>
+      <td class="hv-right">Ciudad de México, México</td>
+    </tr>
+    <tr>
+      <td class="hv-role">[Investigador / Analista / Integrante de Proyecto]</td>
+      <td class="hv-right">2026</td>
+    </tr>
+  </table>
+  <ul class="hv-list">
+    <li>Analicé competencias laborales, brechas salariales e indicadores sectoriales en vacantes reales de México para vincular talento LND con la industria.</li>
+  </ul>
+
+  <h2>Habilidades Técnicas, Certificaciones e Idiomas</h2>
+  <p class="hv-line"><strong>Competencias Esenciales:</strong> ${sector.linkedin.keywords.siempre.join(", ")}</p>
+  <p class="hv-line"><strong>Especialización (${sector.shortName}):</strong> ${sector.linkedin.keywords.algunas.join(", ")}</p>
+  <p class="hv-line"><strong>Frontera Tecnológica e IA:</strong> ${sector.linkedin.keywords.nunca.join(", ")}</p>
+  <p class="hv-line"><strong>Certificaciones:</strong> [Power BI / Google Analytics 4 / Scrum Fundamentals / SQL]</p>
+  <p class="hv-line"><strong>Idiomas:</strong> Español (Nativo), Inglés ([B1 / B2 / C1] &mdash; <em>Nivel B2&ndash;C1 asociado a +96.5% prima salarial</em>)</p>
+</body>
+</html>`;
   }
 
   function buildPortfolioWordDoc(sector) {
@@ -720,13 +775,13 @@
       <section class="dossier-section">
         <div class="dossier-sec-head">
           <span>Módulo 02 · Dimensión Los Canales</span>
-          <h2>Enfoque de CV y Portafolio para ${sector.shortName}</h2>
+          <h2>CV Formato Harvard (ATS) y Portafolio para ${sector.shortName}</h2>
         </div>
         <div class="dossier-two-col">
           <div class="dossier-box">
-            <h3>Roles objetivo y proyecto aplicado</h3>
+            <h3>Estructura CV Harvard (1 página · Sin foto)</h3>
             <p><strong>Puestos de entrada:</strong> ${sector.cvTemplate.targetRoles}</p>
-            <p>${sector.cvTemplate.summaryHint}</p>
+            <p><strong>Orden canónico:</strong> 1. Educación → 2. Experiencia Aplicada (viñetas verbo + herramienta + métrica) → 3. Liderazgo → 4. Habilidades Técnicas e Idiomas.</p>
             <div class="dossier-callout">${sector.cvTemplate.academicProject}</div>
           </div>
           <div class="dossier-box">
@@ -837,7 +892,8 @@
         )
         .join("")}
 
-      <h2>Módulo 2 &middot; Enfoque de CV y Portafolio</h2>
+      <h2>Módulo 2 &middot; Enfoque de CV Formato Harvard (ATS) y Portafolio</h2>
+      <p><strong>Reglas Harvard:</strong> 1 página, formato monocromático de 1 columna, sin fotografía ni tablas decorativas, orden: Educación &rarr; Experiencia Aplicada &rarr; Liderazgo &rarr; Habilidades Técnicas e Idiomas.</p>
       <p><strong>Roles objetivo:</strong> ${sector.cvTemplate.targetRoles}</p>
       <p><strong>Resumen recomendado:</strong> ${sector.cvTemplate.summaryHint}</p>
       <p><strong>Proyecto académico sugerido:</strong> ${sector.cvTemplate.academicProject}</p>
@@ -993,22 +1049,63 @@
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector || !cvPreviewBox) return;
 
+    const primaryRole = sector.cvTemplate.targetRoles.split("·")[0].trim();
+
     cvPreviewBox.innerHTML = `
       <div class="cv-preview-grid">
+        <div class="cv-preview-block cv-harvard-sheet" aria-label="Vista previa de estructura CV Formato Harvard">
+          <span class="sub-eyebrow">Vista previa · Formato Harvard (100% ATS)</span>
+          <div class="hv-mini-paper">
+            <div class="hv-mini-head">
+              <strong>NOMBRE APELLIDO</strong>
+              <small>CDMX · Teléfono · Correo · LinkedIn · Portafolio</small>
+            </div>
+
+            <div class="hv-mini-sec">
+              <div class="hv-mini-title">EDUCACIÓN</div>
+              <div class="hv-mini-row"><b>Tu Institución</b><span>CDMX</span></div>
+              <div class="hv-mini-row italic"><span>Licenciatura en Negocios Digitales (LND)</span><span>Egreso 2026</span></div>
+            </div>
+
+            <div class="hv-mini-sec">
+              <div class="hv-mini-title">EXPERIENCIA APLICADA Y PROYECTOS</div>
+              <div class="hv-mini-row"><b>Proyecto Aplicado · ${sector.shortName}</b><span>2026</span></div>
+              <div class="hv-mini-row italic"><span>${primaryRole}</span><span>Proyecto escolar</span></div>
+              <ul>
+                <li>${sector.translations[0].company}</li>
+                <li>${sector.translations[1].company}</li>
+              </ul>
+            </div>
+
+            <div class="hv-mini-sec">
+              <div class="hv-mini-title">LIDERAZGO Y HABILIDADES TÉCNICAS</div>
+              <p><b>Esenciales:</b> ${sector.linkedin.keywords.siempre.join(", ")}</p>
+              <p><b>Sector e IA:</b> ${sector.linkedin.keywords.algunas.slice(0, 2).join(", ")}, ${sector.linkedin.keywords.nunca[0]}</p>
+            </div>
+          </div>
+
+          <div class="hv-rules-strip">
+            <span>1 página</span>
+            <span>Sin foto ni colores</span>
+            <span>1 columna ATS</span>
+            <span>Verbo + Métrica</span>
+          </div>
+        </div>
+
         <div class="cv-preview-block">
-          <span class="sub-eyebrow">Roles objetivo en este sector</span>
+          <span class="sub-eyebrow">Roles objetivo en ${sector.shortName}</span>
           <p class="cv-roles-text">${sector.cvTemplate.targetRoles}</p>
           <p class="cv-hint">${sector.cvTemplate.summaryHint}</p>
           <div class="cv-project-box">
-            <strong>Proyecto escolar como experiencia aplicada</strong>
+            <strong>Proyecto universitario sugerido como experiencia</strong>
             <p>${sector.cvTemplate.academicProject}</p>
           </div>
-        </div>
-        <div class="cv-preview-block">
-          <span class="sub-eyebrow">Estructura de portafolio (4 bloques)</span>
+
+          <span class="sub-eyebrow" style="margin-top:16px;">Estructura de portafolio (4 bloques)</span>
           <ul class="kit-bullet-list">
             ${sector.portfolioSections.map((s) => `<li>${s}</li>`).join("")}
           </ul>
+
           <span class="sub-eyebrow" style="margin-top:14px;">Métricas que esperan los especialistas</span>
           <div class="pill-row">
             ${sector.cvTemplate.metricsToInclude.map((m) => `<span class="tool-pill">${m}</span>`).join("")}
@@ -1356,7 +1453,7 @@
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
     triggerFileDownload(
-      `CV_LND_2026_${sector.id}.doc`,
+      `CV_Harvard_LND_2026_${sector.id}.doc`,
       buildCvWordDoc(sector),
       "application/msword;charset=utf-8"
     );
