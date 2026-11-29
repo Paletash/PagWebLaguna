@@ -261,7 +261,7 @@
   if (!document.getElementById("old-lnd-bot-script")) {
     const botScript = document.createElement("script");
     botScript.id = "old-lnd-bot-script";
-    botScript.src = "./bot.js";
+    botScript.src = "./bot.js?v=2026.3";
     botScript.defer = true;
     document.body.appendChild(botScript);
   }
