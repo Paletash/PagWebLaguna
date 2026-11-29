@@ -1452,6 +1452,11 @@
   document.getElementById("download-cv-btn")?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
+    window.dataLayer?.push({
+      event: "download_cv_harvard",
+      sector_id: sector.id,
+      sector_name: sector.nombre
+    });
     triggerFileDownload(
       `CV_Harvard_LND_2026_${sector.id}.doc`,
       buildCvWordDoc(sector),
@@ -1462,6 +1467,11 @@
   document.getElementById("download-portfolio-btn")?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
+    window.dataLayer?.push({
+      event: "download_portfolio",
+      sector_id: sector.id,
+      sector_name: sector.nombre
+    });
     triggerFileDownload(
       `Portafolio_LND_2026_${sector.id}.doc`,
       buildPortfolioWordDoc(sector),
@@ -1470,16 +1480,33 @@
   });
 
   document.getElementById("download-full-kit-btn")?.addEventListener("click", (event) => {
+    const sector = KIT_SECTORS[activeSectorId];
+    window.dataLayer?.push({
+      event: "open_dossier_modal",
+      sector_id: activeSectorId,
+      sector_name: sector?.nombre || activeSectorId
+    });
     openDossierModal(event.currentTarget);
   });
 
   dossierPrintBtn?.addEventListener("click", () => {
+    const sector = KIT_SECTORS[activeSectorId];
+    window.dataLayer?.push({
+      event: "print_dossier_pdf",
+      sector_id: activeSectorId,
+      sector_name: sector?.nombre || activeSectorId
+    });
     window.print();
   });
 
   dossierWordBtn?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
+    window.dataLayer?.push({
+      event: "download_dossier_word",
+      sector_id: sector.id,
+      sector_name: sector.nombre
+    });
     triggerFileDownload(
       `Kit_Comunicacion_OLD_LND_2026_${sector.id}.doc`,
       buildFullKitWordDoc(sector),

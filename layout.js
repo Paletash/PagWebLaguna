@@ -198,12 +198,45 @@
   const cookieBanner = document.getElementById("cookie-banner");
   const statusEl = document.getElementById("cookie-current-status");
 
+  /* 3. GOOGLE TAG MANAGER (GTM-K7QZC7TR) & CONSENT MODE V2 */
+  const GTM_ID = "GTM-K7QZC7TR";
+
+  window.dataLayer = window.dataLayer || [];
+  function gtag() {
+    window.dataLayer.push(arguments);
+  }
+  window.gtag = gtag;
+
   function readConsent() {
     try {
       return window.localStorage.getItem(COOKIE_STORAGE_KEY);
     } catch {
       return null;
     }
+  }
+
+  const savedChoice = readConsent();
+
+  // Configuración de Consent Mode v2 antes de cargar el contenedor GTM
+  const isGranted = savedChoice === "all";
+  gtag("consent", "default", {
+    analytics_storage: isGranted ? "granted" : "denied",
+    ad_storage: isGranted ? "granted" : "denied",
+    ad_user_data: isGranted ? "granted" : "denied",
+    ad_personalization: isGranted ? "granted" : "denied",
+    functionality_storage: "granted",
+    security_storage: "granted"
+  });
+
+  gtag("js", new Date());
+
+  // Inyección del script oficial de GTM
+  if (!document.getElementById("old-lnd-gtm-script")) {
+    const gtmScript = document.createElement("script");
+    gtmScript.id = "old-lnd-gtm-script";
+    gtmScript.async = true;
+    gtmScript.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
+    document.head.appendChild(gtmScript);
   }
 
   function saveConsent(value) {
@@ -213,6 +246,26 @@
       // Ignora si el navegador bloquea localStorage
     }
     updateConsentStatus(value);
+
+    // Notificar a GTM / GA4 sobre la actualización de consentimiento
+    if (value === "all") {
+      gtag("consent", "update", {
+        analytics_storage: "granted",
+        ad_storage: "granted",
+        ad_user_data: "granted",
+        ad_personalization: "granted"
+      });
+      window.dataLayer.push({ event: "cookie_consent_all" });
+    } else if (value === "essential") {
+      gtag("consent", "update", {
+        analytics_storage: "denied",
+        ad_storage: "denied",
+        ad_user_data: "denied",
+        ad_personalization: "denied"
+      });
+      window.dataLayer.push({ event: "cookie_consent_essential" });
+    }
+
     if (cookieBanner) {
       cookieBanner.classList.remove("visible");
       window.setTimeout(() => {
@@ -224,9 +277,9 @@
   function updateConsentStatus(choice) {
     if (!statusEl) return;
     if (choice === "all") {
-      statusEl.textContent = "Aceptaste cookies esenciales y analíticas opcionales.";
+      statusEl.textContent = "Aceptaste cookies esenciales y analíticas opcionales (GTM / GA4 activado).";
     } else if (choice === "essential") {
-      statusEl.textContent = "Solo están activas las cookies técnicas esenciales.";
+      statusEl.textContent = "Solo están activas las cookies técnicas esenciales (analítica deshabilitada).";
     } else {
       statusEl.textContent = "Aún no has guardado una preferencia de cookies.";
     }
@@ -240,7 +293,6 @@
     });
   }
 
-  const savedChoice = readConsent();
   updateConsentStatus(savedChoice);
   if (!savedChoice) {
     showBanner();
@@ -257,7 +309,7 @@
     });
   });
 
-  /* 3. INYECCIÓN DEL BOT FLOTANTE GLOBAL (bot.js) */
+  /* 4. INYECCIÓN DEL BOT FLOTANTE GLOBAL (bot.js) */
   if (!document.getElementById("old-lnd-bot-script")) {
     const botScript = document.createElement("script");
     botScript.id = "old-lnd-bot-script";

@@ -850,6 +850,7 @@
     if (iconOpen) iconOpen.hidden = isOpen;
     if (iconClose) iconClose.hidden = !isOpen;
     if (isOpen) {
+      window.dataLayer?.push({ event: "open_assistant_bot" });
       scrollMessagesToBottom();
       botInput?.focus();
     }
@@ -898,6 +899,10 @@
     renderMessages();
 
     const result = matchIntent(raw);
+    window.dataLayer?.push({
+      event: "bot_user_message",
+      intent_status: result.status
+    });
     if (result.status === "match") {
       handleNode(result.node);
     } else if (result.status === "ambiguous") {
