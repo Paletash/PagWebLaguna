@@ -239,6 +239,32 @@
     document.head.appendChild(gtmScript);
   }
 
+  /* 4. META PIXEL (2009959059967810) CON CONTROL DE CONSENTIMIENTO */
+  const META_PIXEL_ID = "2009959059967810";
+
+  (function (f, b, e, v, n, t, s) {
+    if (f.fbq) return;
+    n = f.fbq = function () {
+      n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+    };
+    if (!f._fbq) f._fbq = n;
+    n.push = n;
+    n.loaded = !0;
+    n.version = "2.0";
+    n.queue = [];
+    t = b.createElement(e);
+    t.async = !0;
+    t.src = v;
+    s = b.getElementsByTagName(e)[0];
+    s.parentNode.insertBefore(t, s);
+  })(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
+
+  window.fbq("consent", isGranted ? "grant" : "revoke");
+  window.fbq("init", META_PIXEL_ID);
+  if (isGranted) {
+    window.fbq("track", "PageView");
+  }
+
   function saveConsent(value) {
     try {
       window.localStorage.setItem(COOKIE_STORAGE_KEY, value);
@@ -247,7 +273,7 @@
     }
     updateConsentStatus(value);
 
-    // Notificar a GTM / GA4 sobre la actualización de consentimiento
+    // Notificar a GTM / GA4 y Meta Pixel sobre la actualización de consentimiento
     if (value === "all") {
       gtag("consent", "update", {
         analytics_storage: "granted",
@@ -256,6 +282,10 @@
         ad_personalization: "granted"
       });
       window.dataLayer.push({ event: "cookie_consent_all" });
+      if (typeof window.fbq === "function") {
+        window.fbq("consent", "grant");
+        window.fbq("track", "PageView");
+      }
     } else if (value === "essential") {
       gtag("consent", "update", {
         analytics_storage: "denied",
@@ -264,6 +294,9 @@
         ad_personalization: "denied"
       });
       window.dataLayer.push({ event: "cookie_consent_essential" });
+      if (typeof window.fbq === "function") {
+        window.fbq("consent", "revoke");
+      }
     }
 
     if (cookieBanner) {
@@ -277,9 +310,9 @@
   function updateConsentStatus(choice) {
     if (!statusEl) return;
     if (choice === "all") {
-      statusEl.textContent = "Aceptaste cookies esenciales y analíticas opcionales (GTM / GA4 activado).";
+      statusEl.textContent = "Aceptaste cookies esenciales y de analítica/medición opcionales (GTM / Meta Pixel activos).";
     } else if (choice === "essential") {
-      statusEl.textContent = "Solo están activas las cookies técnicas esenciales (analítica deshabilitada).";
+      statusEl.textContent = "Solo están activas las cookies técnicas esenciales (analítica y píxel deshabilitados).";
     } else {
       statusEl.textContent = "Aún no has guardado una preferencia de cookies.";
     }
