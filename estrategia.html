@@ -501,8 +501,18 @@
 
                   <div class="field-row">
                     <div class="field">
-                      <label for="nombre">Nombre completo</label>
-                      <input id="nombre" name="nombre" type="text" required placeholder="Tu nombre" autocomplete="name" />
+                      <label for="nombre">Nombre(s)</label>
+                      <input id="nombre" name="nombre" type="text" required placeholder="Tu(s) nombre(s)" autocomplete="given-name" />
+                    </div>
+                    <div class="field">
+                      <label for="apellido-paterno">Apellido paterno</label>
+                      <input id="apellido-paterno" name="apellidoPaterno" type="text" required placeholder="Tu apellido paterno" autocomplete="family-name" />
+                    </div>
+                  </div>
+                  <div class="field-row">
+                    <div class="field">
+                      <label for="apellido-materno">Apellido materno</label>
+                      <input id="apellido-materno" name="apellidoMaterno" type="text" required placeholder="Tu apellido materno" autocomplete="additional-name" />
                     </div>
                     <div class="field">
                       <label for="empresa">Empresa</label>
@@ -612,7 +622,7 @@
     <div class="kit-live-toast" id="kit-live-toast" role="status" aria-live="polite"></div>
 
     <script src="./layout.js?v=2026.4" defer></script>
-    <script src="./script.js?v=2026.3" defer></script>
+    <script src="./script.js?v=2026.4" defer></script>
     <script src="./kit.js?v=2026.3" defer></script>
   </body>
 </html>

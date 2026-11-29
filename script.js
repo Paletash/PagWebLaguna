@@ -532,13 +532,15 @@
   form?.addEventListener("focusin", markInteractionStart, { once: true });
   form?.addEventListener("input", markInteractionStart, { once: true });
 
-  function buildMailtoHref({ nombre, empresa, correo, sector, mensaje }) {
+  function buildMailtoHref({ nombre, apellidoPaterno, apellidoMaterno, empresa, correo, sector, mensaje }) {
     const subject = `Vinculación OLD-LND 2026 — ${empresa}`;
     const body = [
       "Hola equipo OLD-LND 2026,",
       "",
       "Me gustaría vincular talento de la Licenciatura en Negocios Digitales con nuestra organización:",
-      `- Nombre: ${nombre}`,
+      `- Nombre(s): ${nombre}`,
+      `- Apellido paterno: ${apellidoPaterno}`,
+      `- Apellido materno: ${apellidoMaterno}`,
       `- Empresa: ${empresa}`,
       `- Correo corporativo: ${correo}`,
       `- Sector de interés: ${sector}`,
@@ -585,6 +587,9 @@
     }
 
     const nombre = form.querySelector("#nombre")?.value.trim() || "";
+    const apellidoPaterno = form.querySelector("#apellido-paterno")?.value.trim() || "";
+    const apellidoMaterno = form.querySelector("#apellido-materno")?.value.trim() || "";
+    const nombreCompleto = [nombre, apellidoPaterno, apellidoMaterno].filter(Boolean).join(" ");
     const empresa = form.querySelector("#empresa")?.value.trim() || "";
     const correo = form.querySelector("#correo")?.value.trim() || "";
     const sector = form.querySelector("#sector")?.value || "";
@@ -603,10 +608,10 @@
       return;
     }
 
-    // 4. Filtro de patrones comunes de spam masivo en el nombre
-    if (/(https?:\/\/|www\.|\.ru\b|\.cn\b|telegram|crypto|casino)/i.test(nombre)) {
+    // 4. Filtro de patrones comunes de spam masivo en el nombre y apellidos
+    if (/(https?:\/\/|www\.|\.ru\b|\.cn\b|telegram|crypto|casino)/i.test(nombreCompleto)) {
       if (formError) {
-        formError.textContent = "Por favor ingresa un nombre y datos válidos de contacto corporativo.";
+        formError.textContent = "Por favor ingresa un nombre, apellidos y datos válidos de contacto corporativo.";
         formError.hidden = false;
       }
       return;
@@ -618,7 +623,9 @@
     if (submitBtnText) submitBtnText.textContent = "Enviando solicitud...";
 
     const payload = {
-      Nombre: nombre,
+      "Nombre(s)": nombre,
+      "Apellido paterno": apellidoPaterno,
+      "Apellido materno": apellidoMaterno,
       Empresa: empresa,
       "Correo corporativo": correo,
       _replyto: correo,
@@ -663,7 +670,7 @@
         });
       }
     } catch {
-      const mailtoUrl = buildMailtoHref({ nombre, empresa, correo, sector, mensaje });
+      const mailtoUrl = buildMailtoHref({ nombre, apellidoPaterno, apellidoMaterno, empresa, correo, sector, mensaje });
       if (formError) {
         formError.innerHTML = `No se pudo enviar automáticamente desde esta conexión. Puedes enviarlo directamente a <a href="${mailtoUrl}" class="error-mailto-link">${CONTACT_EMAIL}</a> con tus datos precargados.`;
         formError.hidden = false;
