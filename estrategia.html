@@ -62,9 +62,10 @@
                   </p>
                 </div>
                 <button type="button" class="button button-primary kit-download-all" id="download-full-kit-btn">
-                  Descargar Kit del sector (PDF)
+                  Ver / Guardar Kit del sector (PDF)
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14" />
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
                   </svg>
                 </button>
               </div>
@@ -210,13 +211,13 @@
                   </div>
                   <div class="module-download-actions">
                     <button type="button" class="button button-primary" id="download-cv-btn">
-                      Descargar Plantilla CV (.md)
+                      Descargar Plantilla CV (Word .doc)
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14" />
                       </svg>
                     </button>
                     <button type="button" class="button button-secondary" id="download-portfolio-btn">
-                      Guía de Portafolio (.md)
+                      Guía de Portafolio (Word .doc)
                     </button>
                   </div>
                 </div>
@@ -568,6 +569,43 @@
       </main>
 
       <div id="site-footer"></div>
+    </div>
+
+    <div
+      class="kit-dossier-modal"
+      id="kit-dossier-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dossier-modal-title"
+      hidden
+    >
+      <div class="dossier-toolbar">
+        <div class="dossier-toolbar-title">
+          <span class="dossier-toolbar-badge">Vista Editorial · Lista para PDF</span>
+          <strong id="dossier-modal-title">Dossier Kit de Comunicación LND 2026</strong>
+        </div>
+        <div class="dossier-toolbar-actions">
+          <button type="button" class="button button-primary" id="dossier-print-btn">
+            Guardar como PDF / Imprimir
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+              <rect x="6" y="14" width="12" height="8" />
+            </svg>
+          </button>
+          <button type="button" class="button button-secondary" id="dossier-word-btn">
+            Descargar en Word (.doc)
+          </button>
+          <button type="button" class="dossier-close-btn" id="dossier-close-btn" aria-label="Cerrar vista editorial">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="dossier-viewport">
+        <article class="dossier-sheet" id="dossier-sheet-content"></article>
+      </div>
     </div>
 
     <div class="kit-live-toast" id="kit-live-toast" role="status" aria-live="polite"></div>

@@ -455,6 +455,15 @@
   const liveToast = document.getElementById("kit-live-toast");
   let toastTimer = null;
 
+  // Dossier Editorial Modal (Opción A)
+  const dossierModal = document.getElementById("kit-dossier-modal");
+  const dossierModalTitle = document.getElementById("dossier-modal-title");
+  const dossierSheetContent = document.getElementById("dossier-sheet-content");
+  const dossierPrintBtn = document.getElementById("dossier-print-btn");
+  const dossierWordBtn = document.getElementById("dossier-word-btn");
+  const dossierCloseBtn = document.getElementById("dossier-close-btn");
+  let lastDossierTrigger = null;
+
   function showToast(message) {
     if (!liveToast) return;
     liveToast.textContent = message;
@@ -518,139 +527,382 @@
     showToast(`Descarga iniciada: ${filename}`);
   }
 
-  function buildCvMarkdown(sector) {
-    return `# PLANTILLA DE CV ORIENTADA A IMPACTO — OLD-LND 2026
-Sector objetivo: ${sector.fullName}
-Referencia salarial del sector (N=185): ${sector.salary} MXN promedio · Experiencia media: ${sector.exp}
-Roles afines: ${sector.cvTemplate.targetRoles}
-
-============================================================
-[TU NOMBRE COMPLETO]
-Ciudad de México / Remoto · Teléfono · Correo profesional · linkedin.com/in/tu-perfil · Portafolio
-============================================================
-
-## PERFIL PROFESIONAL
-${sector.cvTemplate.summaryHint}
-
-Ejemplo de extracto:
-"${sector.linkedin.about.split("\n")[0]}"
-
-## COMPETENCIAS CLAVE (MODELO TRIPARTITO OLD-LND 2026)
-- Umbral Basal (Siempre): ${sector.linkedin.keywords.siempre.join(" | ")}
-- Diferenciadores del Sector: ${sector.linkedin.keywords.algunas.join(" | ")}
-- Frontera Tecnológica / IA: ${sector.linkedin.keywords.nunca.join(" | ")}
-
-## EXPERIENCIA APLICADA Y PROYECTOS UNIVERSITARIOS (FORMATO IMPACTO)
-[Nombre del Proyecto Aplicado / Prácticas Profesionales] — Rol desempeñado (Mes Año – Mes Año)
-${sector.cvTemplate.academicProject}
-
-Viñetas modelo (Modo Empresa):
-${sector.translations.map((t) => `- [${t.category}] ${t.company}`).join("\n")}
-
-Métricas clave que debes cuantificar en tus viñetas:
-${sector.cvTemplate.metricsToInclude.map((m) => `* ${m}`).join("\n")}
-
-## FORMACIÓN ACADÉMICA
-Licenciatura en Negocios Digitales (LND) — Institución / Semestre actual
-Certificaciones relevantes: [Ej. Power BI, Google Analytics 4, Scrum Fundamentals, SQL]
-
-## IDIOMAS
-- Español: Nativo
-- Inglés: [B1 / B2 / C1] — Recuerda: el dominio B2–C1 genera hasta +96.5% de prima salarial en el estudio OLD-LND 2026.
-`;
-  }
-
-  function buildPortfolioMarkdown(sector) {
-    return `# GUÍA DE PORTAFOLIO APLICADO POR SECTOR — OLD-LND 2026
-Sector objetivo: ${sector.fullName}
-
-¿Por qué un portafolio?
-En el estudio OLD-LND 2026, los especialistas confirmaron que las evidencias tangibles (tableros, casos de negocio y procesos documentados) sustituyen la falta de experiencia formal en perfiles junior.
-
-## ESTRUCTURA RECOMENDADA PARA TU CASO DE ESTUDIO (NOTION / PDF / BEHANCE / GITHUB)
-${sector.portfolioSections.map((s) => `${s}`).join("\n")}
-
-## PROYECTO SUGERIDO PARA ESTE SECTOR
-${sector.cvTemplate.academicProject}
-
-## HISTORIA EN MÉTODO STAR PARA PRESENTAR TU PORTAFOLIO
-- Situación: ${sector.pitches.star.situacion}
-- Tarea: ${sector.pitches.star.tarea}
-- Acción: ${sector.pitches.star.accion}
-- Resultado: ${sector.pitches.star.resultado}
-
-## INDICADORES QUE DEBEN APARECER EN TUS CAPTURAS O TABLEROS
-${sector.cvTemplate.metricsToInclude.map((m) => `- ${m}`).join("\n")}
-`;
-  }
-
-  function buildFullKitHtml(sector) {
-    return `<!DOCTYPE html>
-<html lang="es">
+  function wrapWordDocument(title, bodyHtml) {
+    return `\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
 <head>
   <meta charset="UTF-8" />
-  <title>Kit de Comunicación LND 2026 — ${sector.shortName}</title>
+  <title>${title}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111; max-width: 820px; margin: 32px auto; padding: 0 24px; line-height: 1.6; }
-    header { border-bottom: 3px solid #750946; padding-bottom: 16px; margin-bottom: 24px; }
-    h1 { margin: 0 0 6px; color: #750946; font-size: 24px; }
-    .meta { font-size: 13px; color: #52555a; }
-    h2 { color: #0a0a0c; border-left: 4px solid #750946; padding-left: 10px; margin-top: 28px; font-size: 18px; }
-    .card { border: 1px solid #ddd; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; background: #fafafa; }
-    .before { color: #8c2d4a; font-size: 13px; }
-    .after { color: #0f5132; font-weight: 600; margin-top: 6px; }
-    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; background: #f3e6ee; color: #750946; font-size: 12px; font-weight: 600; margin: 2px 4px 2px 0; }
-    pre { white-space: pre-wrap; font-family: inherit; background: #f7f6f8; padding: 14px; border-radius: 8px; border: 1px solid #e5e5ea; }
-    @media print { .no-print { display: none; } body { margin: 0; } }
+    body { font-family: Calibri, "Segoe UI", Arial, sans-serif; color: #16181d; line-height: 1.5; font-size: 11pt; }
+    h1 { color: #750946; font-size: 20pt; margin: 0 0 4pt; border-bottom: 2px solid #750946; padding-bottom: 6pt; }
+    h2 { color: #750946; font-size: 13pt; margin: 16pt 0 6pt; border-left: 4px solid #750946; padding-left: 8pt; text-transform: uppercase; }
+    h3 { color: #0a0a0c; font-size: 11.5pt; margin: 10pt 0 4pt; }
+    p { margin: 4pt 0 8pt; }
+    ul { margin: 4pt 0 10pt 18pt; }
+    li { margin-bottom: 4pt; }
+    .meta { color: #52555a; font-size: 9.5pt; margin-bottom: 12pt; }
+    .box { background-color: #f7f6f8; border: 1px solid #d9d6dd; padding: 10pt 12pt; margin: 8pt 0; }
+    .before { color: #8a1939; font-size: 10pt; }
+    .after { color: #0b5d3f; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; margin: 8pt 0 12pt; }
+    th, td { border: 1px solid #d5d2da; padding: 6pt 8pt; text-align: left; vertical-align: top; font-size: 10pt; }
+    th { background-color: #750946; color: #ffffff; }
   </style>
 </head>
 <body>
-  <header>
-    <p class="no-print" style="font-size:12px;color:#750946;font-weight:700;">💡 Presiona Ctrl + P (o Cmd + P) para guardar este Kit completo en formato PDF.</p>
-    <h1>Kit de Comunicación LND 2026 · ${sector.fullName}</h1>
-    <div class="meta">Observatorio Laboral Digital (OLD-LND · 3GM2) · ${sector.vacantes} · Salario promedio: ${sector.salary} · Exp. media: ${sector.exp}</div>
-  </header>
-
-  <h2>Módulo 1 · Traductor de Competencias (Estudiante vs. Especialista)</h2>
-  ${sector.translations
-    .map(
-      (t) => `<div class="card">
-      <strong>${t.category}</strong>
-      <div class="before"><strong>Antes (Escolar):</strong> ${t.student}</div>
-      <div class="after"><strong>Después (Impacto de negocio):</strong> ${t.company}</div>
-      <div style="font-size:12px;color:#52555a;margin-top:4px;"><em>Clave Fase 3:</em> ${t.why}</div>
-    </div>`
-    )
-    .join("")}
-
-  <h2>Módulo 2 · Enfoque de CV y Portafolio para el Sector</h2>
-  <p><strong>Roles objetivo:</strong> ${sector.cvTemplate.targetRoles}</p>
-  <p><strong>Proyecto académico sugerido:</strong> ${sector.cvTemplate.academicProject}</p>
-  <ul>${sector.portfolioSections.map((s) => `<li>${s}</li>`).join("")}</ul>
-
-  <h2>Módulo 3 · Guiones de Elevator Pitch y Método STAR</h2>
-  <p><strong>Pitch 30 segundos:</strong></p><pre>${sector.pitches.p30}</pre>
-  <p><strong>Pitch 60 segundos:</strong></p><pre>${sector.pitches.p60}</pre>
-  <p><strong>Versión en Inglés (B2–C1 · Prima salarial +96.5%):</strong></p><pre>${sector.pitches.english}</pre>
-  <div class="card">
-    <strong>Respuesta Modelo STAR</strong>
-    <p><strong>S (Situación):</strong> ${sector.pitches.star.situacion}</p>
-    <p><strong>T (Tarea):</strong> ${sector.pitches.star.tarea}</p>
-    <p><strong>A (Acción):</strong> ${sector.pitches.star.accion}</p>
-    <p><strong>R (Resultado):</strong> ${sector.pitches.star.resultado}</p>
-  </div>
-
-  <h2>Módulo 4 · LinkedIn y Keywords Tripartitas</h2>
-  <p><strong>Titular recomendado:</strong> ${sector.linkedin.headline}</p>
-  <pre>${sector.linkedin.about}</pre>
-  <p><strong>Siempre:</strong> ${sector.linkedin.keywords.siempre.map((k) => `<span class="pill">${k}</span>`).join("")}</p>
-  <p><strong>Algunas veces:</strong> ${sector.linkedin.keywords.algunas.map((k) => `<span class="pill">${k}</span>`).join("")}</p>
-  <p><strong>Frontera IA:</strong> ${sector.linkedin.keywords.nunca.map((k) => `<span class="pill">${k}</span>`).join("")}</p>
-
-  <h2>Módulo 5 · Rúbrica de Autodiagnóstico</h2>
-  <ul>${RUBRIC_CRITERIA.map((c) => `<li><strong>[${c.weight}%] ${c.title}:</strong> ${c.desc}</li>`).join("")}</ul>
+  ${bodyHtml}
 </body>
 </html>`;
+  }
+
+  function buildCvWordDoc(sector) {
+    const bodyHtml = `
+      <h1>[TU NOMBRE COMPLETO]</h1>
+      <p class="meta">Ciudad de México / Remoto &middot; [Teléfono] &middot; [correo@ejemplo.com] &middot; linkedin.com/in/tu-perfil &middot; [Enlace a Portafolio]</p>
+      <div class="box">
+        <strong>Plantilla de CV Orientada a Impacto &mdash; OLD-LND 2026</strong><br />
+        <strong>Sector objetivo:</strong> ${sector.fullName} (${sector.vacantes} &middot; Salario ref.: ${sector.salary} &middot; Exp. media: ${sector.exp})<br />
+        <strong>Roles afines:</strong> ${sector.cvTemplate.targetRoles}
+      </div>
+
+      <h2>Perfil Profesional</h2>
+      <p><em>Guía de redacción: ${sector.cvTemplate.summaryHint}</em></p>
+      <p>${sector.linkedin.about.split("\n")[0]}</p>
+
+      <h2>Competencias Clave (Modelo Tripartito OLD-LND 2026)</h2>
+      <table>
+        <tr>
+          <th width="33%">Umbral Basal (Siempre)</th>
+          <th width="34%">Diferenciadores del Sector</th>
+          <th width="33%">Frontera IA 2026</th>
+        </tr>
+        <tr>
+          <td>${sector.linkedin.keywords.siempre.join(", ")}</td>
+          <td>${sector.linkedin.keywords.algunas.join(", ")}</td>
+          <td>${sector.linkedin.keywords.nunca.join(", ")}</td>
+        </tr>
+      </table>
+
+      <h2>Experiencia Aplicada y Proyectos Universitarios</h2>
+      <h3>[Nombre del Proyecto Aplicado / Prácticas Profesionales] &mdash; [Rol desempeñado] ([Mes Año] &ndash; [Mes Año])</h3>
+      <p><em>${sector.cvTemplate.academicProject}</em></p>
+      <p><strong>Viñetas modelo en Modo Empresa (personaliza tus cifras):</strong></p>
+      <ul>
+        ${sector.translations.map((t) => `<li><strong>${t.category}:</strong> ${t.company}</li>`).join("")}
+      </ul>
+      <p><strong>Métricas clave que debes cuantificar:</strong> ${sector.cvTemplate.metricsToInclude.join(" &middot; ")}</p>
+
+      <h2>Formación Académica y Certificaciones</h2>
+      <ul>
+        <li><strong>Licenciatura en Negocios Digitales (LND)</strong> &mdash; [Institución] ([Semestre actual / Año de egreso])</li>
+        <li><strong>Certificaciones sugeridas:</strong> Power BI, Google Analytics 4, Scrum Fundamentals, SQL</li>
+      </ul>
+
+      <h2>Idiomas</h2>
+      <ul>
+        <li><strong>Español:</strong> Nativo</li>
+        <li><strong>Inglés:</strong> [B1 / B2 / C1] &mdash; <em>Nota OLD-LND 2026: el dominio B2&ndash;C1 representa hasta +96.5% de prima salarial en la muestra.</em></li>
+      </ul>
+    `;
+    return wrapWordDocument(`Plantilla CV LND 2026 - ${sector.shortName}`, bodyHtml);
+  }
+
+  function buildPortfolioWordDoc(sector) {
+    const bodyHtml = `
+      <h1>Guía de Portafolio Aplicado por Sector &mdash; OLD-LND 2026</h1>
+      <p class="meta">Observatorio Laboral Digital (3GM2) &middot; Sector objetivo: ${sector.fullName}</p>
+      <div class="box">
+        <strong>¿Por qué presentar un portafolio?</strong><br />
+        Los especialistas entrevistados confirmaron que las evidencias tangibles (tableros BI, casos de negocio y procesos documentados) compensan la falta de experiencia laboral formal en perfiles junior.
+      </div>
+
+      <h2>1. Estructura Recomendada de tu Caso de Estudio (4 Bloques)</h2>
+      <ul>
+        ${sector.portfolioSections.map((s) => `<li><strong>${s}</strong></li>`).join("")}
+      </ul>
+
+      <h2>2. Proyecto Sugerido para este Sector</h2>
+      <p>${sector.cvTemplate.academicProject}</p>
+
+      <h2>3. Narrativa Modelo en Método STAR</h2>
+      <table>
+        <tr><th width="22%">Etapa STAR</th><th>Aplicación recomendada para ${sector.shortName}</th></tr>
+        <tr><td><strong>S &middot; Situación</strong></td><td>${sector.pitches.star.situacion}</td></tr>
+        <tr><td><strong>T &middot; Tarea</strong></td><td>${sector.pitches.star.tarea}</td></tr>
+        <tr><td><strong>A &middot; Acción</strong></td><td>${sector.pitches.star.accion}</td></tr>
+        <tr><td><strong>R &middot; Resultado</strong></td><td>${sector.pitches.star.resultado}</td></tr>
+      </table>
+
+      <h2>4. Indicadores que Deben Verse en tus Capturas o Tableros</h2>
+      <ul>
+        ${sector.cvTemplate.metricsToInclude.map((m) => `<li>${m}</li>`).join("")}
+      </ul>
+    `;
+    return wrapWordDocument(`Guia Portafolio LND 2026 - ${sector.shortName}`, bodyHtml);
+  }
+
+  function renderDossierSheetHtml(sector) {
+    let totalRubric = 0;
+    const rubricRows = RUBRIC_CRITERIA.map((c) => {
+      const done = rubricChecked.has(c.id);
+      if (done) totalRubric += c.weight;
+      return `
+        <tr>
+          <td class="dossier-check-cell">${done ? "✓" : "○"}</td>
+          <td><strong>${c.title}</strong><br /><small>${c.desc}</small></td>
+          <td class="dossier-weight-cell">${c.weight}%</td>
+        </tr>
+      `;
+    }).join("");
+
+    return `
+      <header class="dossier-cover">
+        <div class="dossier-cover-top">
+          <div class="dossier-brand-lockup">
+            <img src="./img/LogoActualWebp.webp" alt="Emblema Licenciatura en Negocios Digitales" width="52" height="52" />
+            <img src="./img/LND6Webp.webp" alt="Insignia 3GM2 LND" width="46" height="42" />
+            <div>
+              <span class="dossier-eyebrow">Observatorio Laboral Digital · OLD-LND 2026</span>
+              <h1>Kit de Comunicación LND</h1>
+            </div>
+          </div>
+          <div class="dossier-doc-tag">
+            <span>Dossier Sectorial</span>
+            <strong>${sector.shortName}</strong>
+          </div>
+        </div>
+
+        <p class="dossier-sector-title">${sector.fullName}</p>
+        <p class="dossier-sector-focus">${sector.focus}</p>
+
+        <div class="dossier-kpis">
+          <div>
+            <small>Muestra analizada</small>
+            <strong>${sector.vacantes}</strong>
+          </div>
+          <div>
+            <small>Salario promedio</small>
+            <strong>${sector.salary}</strong>
+          </div>
+          <div>
+            <small>Experiencia media</small>
+            <strong>${sector.exp}</strong>
+          </div>
+          <div>
+            <small>Tu autodiagnóstico</small>
+            <strong>${totalRubric}%</strong>
+          </div>
+        </div>
+      </header>
+
+      <section class="dossier-section">
+        <div class="dossier-sec-head">
+          <span>Módulo 01 · Dimensión El Mensaje</span>
+          <h2>Traductor de Competencias (Estudiante vs. Especialista)</h2>
+        </div>
+        <div class="dossier-trans-grid">
+          ${sector.translations
+            .map(
+              (t) => `
+            <div class="dossier-trans-card">
+              <span class="dossier-cat">${t.category}</span>
+              <p class="dossier-before"><strong>Antes (Escolar):</strong> “${t.student}”</p>
+              <p class="dossier-after"><strong>Después (Empresa):</strong> “${t.company}”</p>
+              <p class="dossier-why"><em>Clave Fase 3:</em> ${t.why}</p>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </section>
+
+      <section class="dossier-section">
+        <div class="dossier-sec-head">
+          <span>Módulo 02 · Dimensión Los Canales</span>
+          <h2>Enfoque de CV y Portafolio para ${sector.shortName}</h2>
+        </div>
+        <div class="dossier-two-col">
+          <div class="dossier-box">
+            <h3>Roles objetivo y proyecto aplicado</h3>
+            <p><strong>Puestos de entrada:</strong> ${sector.cvTemplate.targetRoles}</p>
+            <p>${sector.cvTemplate.summaryHint}</p>
+            <div class="dossier-callout">${sector.cvTemplate.academicProject}</div>
+          </div>
+          <div class="dossier-box">
+            <h3>Estructura de portafolio (4 bloques)</h3>
+            <ul>
+              ${sector.portfolioSections.map((s) => `<li>${s}</li>`).join("")}
+            </ul>
+            <p class="dossier-metrics-line"><strong>Métricas clave:</strong> ${sector.cvTemplate.metricsToInclude.join(" · ")}</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="dossier-section">
+        <div class="dossier-sec-head">
+          <span>Módulo 03 · Dimensión Los Canales</span>
+          <h2>Guiones de Elevator Pitch y Entrevista STAR</h2>
+        </div>
+        <div class="dossier-pitch-stack">
+          <div class="dossier-box">
+            <h3>Pitch 30 segundos (Ferias y Networking)</h3>
+            <p class="dossier-script">${sector.pitches.p30}</p>
+          </div>
+          <div class="dossier-box">
+            <h3>Pitch 60 segundos (Entrevista inicial)</h3>
+            <p class="dossier-script">${sector.pitches.p60}</p>
+          </div>
+          <div class="dossier-box dossier-box-accent">
+            <h3>English Pitch B2–C1 · Evidencia OLD-LND: +96.5% prima salarial</h3>
+            <p class="dossier-script">${sector.pitches.english}</p>
+          </div>
+        </div>
+        <div class="dossier-star-grid">
+          <div class="dossier-star-cell"><span>S</span><div><strong>Situación</strong><p>${sector.pitches.star.situacion}</p></div></div>
+          <div class="dossier-star-cell"><span>T</span><div><strong>Tarea</strong><p>${sector.pitches.star.tarea}</p></div></div>
+          <div class="dossier-star-cell"><span>A</span><div><strong>Acción</strong><p>${sector.pitches.star.accion}</p></div></div>
+          <div class="dossier-star-cell"><span>R</span><div><strong>Resultado</strong><p>${sector.pitches.star.resultado}</p></div></div>
+        </div>
+      </section>
+
+      <section class="dossier-section">
+        <div class="dossier-sec-head">
+          <span>Módulo 04 · Dimensión Los Canales</span>
+          <h2>Optimización de LinkedIn y Keywords Tripartitas</h2>
+        </div>
+        <div class="dossier-box">
+          <h3>Titular profesional recomendado</h3>
+          <p class="dossier-headline">${sector.linkedin.headline}</p>
+          <h3>Extracto “Acerca de”</h3>
+          <pre class="dossier-about">${sector.linkedin.about}</pre>
+          <div class="dossier-kw-grid">
+            <div>
+              <small>Umbral Basal (Siempre)</small>
+              <div class="dossier-pills">${sector.linkedin.keywords.siempre.map((k) => `<span>${k}</span>`).join("")}</div>
+            </div>
+            <div>
+              <small>Diferenciadoras (Algunas veces)</small>
+              <div class="dossier-pills">${sector.linkedin.keywords.algunas.map((k) => `<span>${k}</span>`).join("")}</div>
+            </div>
+            <div>
+              <small>Frontera IA 2026</small>
+              <div class="dossier-pills frontier">${sector.linkedin.keywords.nunca.map((k) => `<span>${k}</span>`).join("")}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="dossier-section">
+        <div class="dossier-sec-head">
+          <span>Módulo 05 · Dimensión La Validación</span>
+          <h2>Rúbrica de Autodiagnóstico de Comunicación</h2>
+        </div>
+        <table class="dossier-rubric-table">
+          <thead>
+            <tr>
+              <th>Estado</th>
+              <th>Criterio evaluado (Variables Metodológicas 2026)</th>
+              <th>Peso</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rubricRows}
+          </tbody>
+        </table>
+      </section>
+
+      <footer class="dossier-footer">
+        <span>OLD-LND 2026 · Licenciatura en Negocios Digitales (3GM2) · Base N=185 vacantes México</span>
+        <span>Vinculación empresarial: old.lnd.sto@gmail.com</span>
+      </footer>
+    `;
+  }
+
+  function buildFullKitWordDoc(sector) {
+    const bodyHtml = `
+      <h1>Kit de Comunicación OLD-LND 2026 &mdash; ${sector.fullName}</h1>
+      <p class="meta">Observatorio Laboral Digital (3GM2) &middot; ${sector.vacantes} &middot; Salario promedio: ${sector.salary} &middot; Experiencia media: ${sector.exp}</p>
+      <p>${sector.focus}</p>
+
+      <h2>Módulo 1 &middot; Traductor de Competencias (Estudiante vs. Especialista)</h2>
+      ${sector.translations
+        .map(
+          (t) => `<div class="box">
+          <h3>${t.category}</h3>
+          <p class="before"><strong>Antes (Escolar):</strong> ${t.student}</p>
+          <p class="after"><strong>Después (Impacto de negocio):</strong> ${t.company}</p>
+          <p><em>Clave Fase 3:</em> ${t.why}</p>
+        </div>`
+        )
+        .join("")}
+
+      <h2>Módulo 2 &middot; Enfoque de CV y Portafolio</h2>
+      <p><strong>Roles objetivo:</strong> ${sector.cvTemplate.targetRoles}</p>
+      <p><strong>Resumen recomendado:</strong> ${sector.cvTemplate.summaryHint}</p>
+      <p><strong>Proyecto académico sugerido:</strong> ${sector.cvTemplate.academicProject}</p>
+      <ul>${sector.portfolioSections.map((s) => `<li>${s}</li>`).join("")}</ul>
+      <p><strong>Métricas esperadas:</strong> ${sector.cvTemplate.metricsToInclude.join(" &middot; ")}</p>
+
+      <h2>Módulo 3 &middot; Guiones de Elevator Pitch y Método STAR</h2>
+      <h3>Pitch 30 segundos</h3>
+      <div class="box">${sector.pitches.p30}</div>
+      <h3>Pitch 60 segundos</h3>
+      <div class="box">${sector.pitches.p60}</div>
+      <h3>English Pitch B2&ndash;C1 (+96.5% prima salarial)</h3>
+      <div class="box">${sector.pitches.english}</div>
+      <h3>Ejemplo en Método STAR</h3>
+      <table>
+        <tr><th width="22%">Etapa</th><th>Redacción aplicada</th></tr>
+        <tr><td><strong>Situación</strong></td><td>${sector.pitches.star.situacion}</td></tr>
+        <tr><td><strong>Tarea</strong></td><td>${sector.pitches.star.tarea}</td></tr>
+        <tr><td><strong>Acción</strong></td><td>${sector.pitches.star.accion}</td></tr>
+        <tr><td><strong>Resultado</strong></td><td>${sector.pitches.star.resultado}</td></tr>
+      </table>
+
+      <h2>Módulo 4 &middot; LinkedIn y Keywords Tripartitas</h2>
+      <p><strong>Titular recomendado:</strong> ${sector.linkedin.headline}</p>
+      <div class="box">${sector.linkedin.about.replace(/\n/g, "<br />")}</div>
+      <p><strong>Siempre:</strong> ${sector.linkedin.keywords.siempre.join(", ")}<br />
+      <strong>Algunas veces:</strong> ${sector.linkedin.keywords.algunas.join(", ")}<br />
+      <strong>Frontera IA:</strong> ${sector.linkedin.keywords.nunca.join(", ")}</p>
+
+      <h2>Módulo 5 &middot; Rúbrica de Autodiagnóstico</h2>
+      <table>
+        <tr><th width="12%">Peso</th><th>Criterio y recomendación</th></tr>
+        ${RUBRIC_CRITERIA.map((c) => `<tr><td><strong>${c.weight}%</strong></td><td><strong>${c.title}:</strong> ${c.desc}</td></tr>`).join("")}
+      </table>
+    `;
+    return wrapWordDocument(`Kit Completo OLD-LND 2026 - ${sector.shortName}`, bodyHtml);
+  }
+
+  function openDossierModal(triggerEl) {
+    const sector = KIT_SECTORS[activeSectorId];
+    if (!sector || !dossierModal || !dossierSheetContent) return;
+
+    lastDossierTrigger = triggerEl || null;
+    if (dossierModalTitle) {
+      dossierModalTitle.textContent = `Dossier Kit LND 2026 · ${sector.shortName}`;
+    }
+    dossierSheetContent.innerHTML = renderDossierSheetHtml(sector);
+    dossierModal.hidden = false;
+    document.body.classList.add("dossier-open");
+    document.body.style.overflow = "hidden";
+    window.requestAnimationFrame(() => {
+      dossierModal.classList.add("open");
+      dossierPrintBtn?.focus();
+    });
+  }
+
+  function closeDossierModal() {
+    if (!dossierModal || dossierModal.hidden) return;
+    dossierModal.classList.remove("open");
+    document.body.classList.remove("dossier-open");
+    document.body.style.overflow = "";
+    window.setTimeout(() => {
+      dossierModal.hidden = true;
+    }, 200);
+    lastDossierTrigger?.focus();
   }
 
   /* =========================================================
@@ -1099,27 +1351,57 @@ ${sector.cvTemplate.metricsToInclude.map((m) => `- ${m}`).join("\n")}
     renderLinkedInModule();
   });
 
-  // 6. Descargas Directas (Módulo 2 y Kit Completo)
+  // 6. Descargas Directas Word (.doc) y Vista Editorial Dossier PDF
   document.getElementById("download-cv-btn")?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
-    triggerFileDownload(`CV_LND_2026_${sector.id}.md`, buildCvMarkdown(sector));
+    triggerFileDownload(
+      `CV_LND_2026_${sector.id}.doc`,
+      buildCvWordDoc(sector),
+      "application/msword;charset=utf-8"
+    );
   });
 
   document.getElementById("download-portfolio-btn")?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
-    triggerFileDownload(`Portafolio_LND_2026_${sector.id}.md`, buildPortfolioMarkdown(sector));
+    triggerFileDownload(
+      `Portafolio_LND_2026_${sector.id}.doc`,
+      buildPortfolioWordDoc(sector),
+      "application/msword;charset=utf-8"
+    );
   });
 
-  document.getElementById("download-full-kit-btn")?.addEventListener("click", () => {
+  document.getElementById("download-full-kit-btn")?.addEventListener("click", (event) => {
+    openDossierModal(event.currentTarget);
+  });
+
+  dossierPrintBtn?.addEventListener("click", () => {
+    window.print();
+  });
+
+  dossierWordBtn?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
     triggerFileDownload(
-      `Kit_Comunicacion_OLD_LND_2026_${sector.id}.html`,
-      buildFullKitHtml(sector),
-      "text/html;charset=utf-8"
+      `Kit_Comunicacion_OLD_LND_2026_${sector.id}.doc`,
+      buildFullKitWordDoc(sector),
+      "application/msword;charset=utf-8"
     );
+  });
+
+  dossierCloseBtn?.addEventListener("click", closeDossierModal);
+
+  dossierModal?.addEventListener("click", (event) => {
+    if (event.target === dossierModal || event.target.classList.contains("dossier-viewport")) {
+      closeDossierModal();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && dossierModal && !dossierModal.hidden) {
+      closeDossierModal();
+    }
   });
 
   // 7. Rúbrica Interactiva de Autodiagnóstico (Módulo 5)
