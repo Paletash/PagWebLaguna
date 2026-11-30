@@ -331,7 +331,7 @@
       </div>
 
       <div class="drawer-block">
-        <h4>Top 3 clústeres digitales demandados</h4>
+        <h4>Top 3 conjuntos digitales demandados</h4>
         <div class="pill-row">
           ${info.clusters.map((c) => `<span class="tool-pill">${c}</span>`).join("")}
         </div>
@@ -344,7 +344,7 @@
         </ul>
       </div>
 
-      <a href="./estrategia.html#contacto" class="button button-primary drawer-cta">
+      <a href="./estrategia.html?sector=${encodeURIComponent(sectorKey)}#contacto" class="button button-primary drawer-cta">
         Vincular talento en este sector →
       </a>
     `;
@@ -516,6 +516,21 @@
   const resetBtn = document.getElementById("reset-form");
   const submitBtn = document.getElementById("submit-btn");
   const submitBtnText = submitBtn?.querySelector(".submit-btn-text");
+
+  // Preseleccionar el sector si el usuario llega desde el modal de Sectores (?sector=...)
+  if (form) {
+    const sectorParam = new URLSearchParams(window.location.search).get("sector");
+    const sectorSelect = form.querySelector("#sector");
+    if (sectorParam && sectorSelect) {
+      const targetSectorValue = SECTORS_DETAIL[sectorParam]?.title || sectorParam;
+      const hasOption = Array.from(sectorSelect.options).some(
+        (opt) => opt.value === targetSectorValue
+      );
+      if (hasOption) {
+        sectorSelect.value = targetSectorValue;
+      }
+    }
+  }
 
   /* =========================================================
      BLINDAJE DE SEGURIDAD DEL FORMULARIO (ANTI-BOT & ANTI-FLOOD)
