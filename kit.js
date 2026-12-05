@@ -1544,24 +1544,222 @@
     showToast("Autodiagnóstico reiniciado.");
   });
 
+  function buildRubricPdfBytes(sector, checkedSet) {
+    const winAnsiMap = {
+      8211: 0x96, // –
+      8212: 0x97, // —
+      8216: 0x91, // ‘
+      8217: 0x92, // ’
+      8220: 0x93, // “
+      8221: 0x94, // ”
+      8226: 0x95, // •
+    };
+
+    const escapePdfText = (str) => {
+      let out = "";
+      for (const ch of String(str || "")) {
+        const code = ch.charCodeAt(0);
+        if (ch === "\\" || ch === "(" || ch === ")") {
+          out += "\\" + ch;
+        } else if (code >= 32 && code <= 126) {
+          out += ch;
+        } else if (code >= 160 && code <= 255) {
+          out += "\\" + code.toString(8).padStart(3, "0");
+        } else if (winAnsiMap[code]) {
+          out += "\\" + winAnsiMap[code].toString(8).padStart(3, "0");
+        } else {
+          out += " ";
+        }
+      }
+      return out;
+    };
+
+    const wrapText = (text, maxChars) => {
+      const words = String(text || "").split(/\s+/).filter(Boolean);
+      const lines = [];
+      let current = "";
+      for (const word of words) {
+        const next = current ? `${current} ${word}` : word;
+        if (next.length <= maxChars) {
+          current = next;
+        } else {
+          if (current) lines.push(current);
+          current = word;
+        }
+      }
+      if (current) lines.push(current);
+      return lines;
+    };
+
+    let total = 0;
+    const evaluated = RUBRIC_CRITERIA.map((c) => {
+      const ok = checkedSet.has(c.id);
+      if (ok) total += c.weight;
+      return { ...c, ok };
+    });
+
+    let badgeText = "En construcción";
+    let statusDesc =
+      "Marca las evidencias que ya aplicas en tu CV y portafolio para calcular tu afinidad con los estándares OLD-LND 2026.";
+    let accentRgb = "0.62 0.11 0.24"; // vino/rojo
+
+    if (total > 0 && total < 50) {
+      badgeText = "En construcción";
+      statusDesc = `Brecha comunicativa detectada frente a lo que espera ${sector.shortName}. Prioriza los criterios pendientes.`;
+      accentRgb = "0.62 0.11 0.24";
+    } else if (total >= 50 && total < 80) {
+      badgeText = "Competitivo en progreso";
+      statusDesc = `Buen avance hacia ${sector.shortName}. Completar los criterios pendientes elevará tu visibilidad frente a especialistas.`;
+      accentRgb = "0.75 0.45 0.05"; // ámbar
+    } else if (total >= 80) {
+      badgeText = "Listo para vinculación";
+      statusDesc = `Alta afinidad con ${sector.shortName}. Tu narrativa proyecta impacto cuantificable y dominio técnico 2026.`;
+      accentRgb = "0.06 0.47 0.30"; // verde esmeralda
+    }
+
+    const fecha = new Date().toLocaleDateString("es-MX", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+
+    const ops = [];
+    const drawText = (font, size, x, y, text, rgb = "0.10 0.11 0.14") => {
+      ops.push(`${rgb} rg`);
+      ops.push(`BT /${font} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${escapePdfText(text)}) Tj ET`);
+    };
+
+    // 1. Encabezado institucional vino (#750946)
+    ops.push("0.459 0.035 0.275 rg");
+    ops.push("0 704 612 88 re f");
+    drawText("F2", 9, 46, 766, "OLD-LND 2026 · OBSERVATORIO LABORAL DIGITAL", "0.95 0.80 0.88");
+    drawText("F2", 18, 46, 742, "Reporte de Autodiagnóstico de Comunicación", "1 1 1");
+    drawText("F1", 9.5, 46, 720, `Sector: ${sector.fullName} · Fecha: ${fecha}`, "0.94 0.90 0.93");
+
+    // 2. Tarjeta de resumen de puntaje
+    ops.push("0.969 0.965 0.976 rg");
+    ops.push("0.86 0.84 0.88 RG 0.8 w");
+    ops.push("46 600 520 88 re B");
+
+    drawText("F2", 10, 62, 666, `ESTADO ACTUAL: ${badgeText.toUpperCase()}`, accentRgb);
+    drawText("F2", 26, 488, 654, `${total}%`, accentRgb);
+
+    // Barra de progreso
+    ops.push("0.88 0.87 0.90 rg");
+    ops.push("62 644 410 8 re f");
+    if (total > 0) {
+      const fillWidth = Math.max(4, Math.round((410 * Math.min(total, 100)) / 100));
+      ops.push(`${accentRgb} rg`);
+      ops.push(`62 644 ${fillWidth} 8 re f`);
+    }
+
+    const descLines = wrapText(statusDesc, 88).slice(0, 2);
+    descLines.forEach((line, idx) => {
+      drawText("F1", 9.5, 62, 626 - idx * 13, line, "0.24 0.26 0.30");
+    });
+
+    // 3. Sección de criterios
+    drawText("F2", 11.5, 46, 576, "Detalle por criterio (Variables Metodológicas 2026)", "0.459 0.035 0.275");
+    ops.push("0.86 0.84 0.88 RG 0.8 w");
+    ops.push("46 569 m 566 569 l S");
+
+    let cursorY = 550;
+    evaluated.forEach((item) => {
+      const statusRgb = item.ok ? "0.06 0.47 0.30" : "0.62 0.11 0.24";
+      const bgRgb = item.ok ? "0.93 0.98 0.95" : "0.99 0.95 0.96";
+      const label = item.ok ? "CUMPLIDO" : "PENDIENTE";
+      const detailText = item.ok
+        ? `Evidencia validada: ${item.desc}`
+        : `Acción sugerida: ${item.tip}`;
+      const detailLines = wrapText(detailText, 92).slice(0, 2);
+      const boxHeight = 36 + detailLines.length * 13;
+      const boxBottom = cursorY - boxHeight + 12;
+
+      // Recuadro suave por criterio
+      ops.push(`${bgRgb} rg`);
+      ops.push("0.88 0.86 0.90 RG 0.6 w");
+      ops.push(`46 ${boxBottom} 520 ${boxHeight} re B`);
+
+      // Franja lateral de color
+      ops.push(`${statusRgb} rg`);
+      ops.push(`46 ${boxBottom} 4 ${boxHeight} re f`);
+
+      // Cabecera del criterio
+      drawText("F2", 8.5, 58, cursorY - 2, `[${label}]`, statusRgb);
+      drawText("F2", 10.2, 122, cursorY - 2, item.title, "0.08 0.09 0.12");
+      drawText("F2", 9.5, 526, cursorY - 2, `+${item.weight}%`, statusRgb);
+
+      // Detalle / acción sugerida
+      detailLines.forEach((line, i) => {
+        drawText("F1", 9, 58, cursorY - 18 - i * 13, line, "0.26 0.28 0.33");
+      });
+
+      cursorY = boxBottom - 10;
+    });
+
+    // 4. Pie de página institucional
+    ops.push("0.86 0.84 0.88 RG 0.8 w");
+    ops.push("46 62 m 566 62 l S");
+    drawText(
+      "F2",
+      8.5,
+      46,
+      48,
+      "OLD-LND 2026 · Licenciatura en Negocios Digitales (3GM2) · Base N=185 vacantes México",
+      "0.35 0.37 0.42"
+    );
+    drawText(
+      "F1",
+      8.5,
+      46,
+      35,
+      "Vinculación empresarial y seguimiento: old.lnd.sto@gmail.com",
+      "0.45 0.47 0.52"
+    );
+
+    const streamContent = ops.join("\n") + "\n";
+
+    const objects = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n",
+      "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
+      "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
+      `6 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}endstream\nendobj\n`,
+    ];
+
+    let pdf = "%PDF-1.4\n";
+    const offsets = [0];
+    for (const obj of objects) {
+      offsets.push(pdf.length);
+      pdf += obj;
+    }
+
+    const xrefStart = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n`;
+    pdf += "0000000000 65535 f \n";
+    for (let i = 1; i <= objects.length; i++) {
+      pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+
+    const bytes = new Uint8Array(pdf.length);
+    for (let i = 0; i < pdf.length; i++) {
+      bytes[i] = pdf.charCodeAt(i) & 0xff;
+    }
+    return bytes;
+  }
+
   document.getElementById("download-rubric-btn")?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
-    let total = 0;
-    const lines = RUBRIC_CRITERIA.map((c) => {
-      const ok = rubricChecked.has(c.id);
-      if (ok) total += c.weight;
-      return `[${ok ? "X" : " "}] (${c.weight}%) ${c.title}\n    ${ok ? "Cumplido" : "Acción sugerida: " + c.tip}`;
+    window.dataLayer?.push({
+      event: "download_rubric_pdf",
+      sector_id: sector.id,
+      sector_name: sector.fullName,
     });
-    const report = `REPORTE DE AUTODIAGNÓSTICO DE COMUNICACIÓN — OLD-LND 2026
-Sector evaluado: ${sector.fullName}
-Puntaje de afinidad: ${total}%
-Fecha: ${new Date().toLocaleDateString("es-MX")}
-
-DETALLE POR CRITERIO:
-${lines.join("\n\n")}
-`;
-    triggerFileDownload(`Autodiagnostico_LND_${sector.id}.txt`, report, "text/plain;charset=utf-8");
+    const pdfBytes = buildRubricPdfBytes(sector, rubricChecked);
+    triggerFileDownload(`Autodiagnostico_LND_${sector.id}.pdf`, pdfBytes, "application/pdf");
   });
 
   /* =========================================================
