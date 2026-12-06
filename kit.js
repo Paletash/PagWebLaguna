@@ -412,9 +412,56 @@
   let activeDimension = "mensaje"; // mensaje | canales | validacion
   let translatorMode = "empresa"; // estudiante | empresa
   let cardOverrides = {}; // { index: "estudiante" | "empresa" }
+  let activeCvView = "preview"; // preview | builder | auditor
   let activePitchTab = "p30"; // p30 | p60 | english | star
   const linkedinChecked = new Set();
   const rubricChecked = new Set();
+
+  const CV_BUILDER_STORAGE_KEY = "old_lnd_cv_builder_v1";
+  const DEFAULT_CV_BUILDER = {
+    fullName: "",
+    location: "Ciudad de México, México",
+    phone: "",
+    email: "",
+    linkedin: "",
+    university: "",
+    graduation: "Egreso 2026",
+    summary: "",
+    proj1Title: "",
+    proj1Org: "",
+    proj1Date: "2026",
+    proj1Bullets: "",
+    proj2Title: "",
+    proj2Org: "",
+    proj2Date: "2025 – 2026",
+    proj2Bullets: "",
+    certifications: "",
+    englishLevel: "Inglés B2",
+  };
+
+  function loadCvBuilderState() {
+    try {
+      const raw = window.sessionStorage?.getItem(CV_BUILDER_STORAGE_KEY);
+      if (!raw) return { ...DEFAULT_CV_BUILDER };
+      return { ...DEFAULT_CV_BUILDER, ...JSON.parse(raw) };
+    } catch {
+      return { ...DEFAULT_CV_BUILDER };
+    }
+  }
+
+  function saveCvBuilderState(state) {
+    try {
+      window.sessionStorage?.setItem(CV_BUILDER_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignora si sessionStorage está bloqueado
+    }
+  }
+
+  const cvBuilderState = loadCvBuilderState();
+  const atsAuditorState = {
+    cvText: "",
+    jobText: "",
+  };
 
   /* =========================================================
      REFERENCIAS DEL DOM
@@ -434,6 +481,7 @@
   const translatorGrid = document.getElementById("translator-grid");
 
   // Dimensión 2: Canales (Módulos 2, 3 y 4)
+  const cvSubTabs = Array.from(document.querySelectorAll(".cv-sub-tab"));
   const cvPreviewBox = document.getElementById("cv-sector-preview");
   const pitchSubTabs = Array.from(document.querySelectorAll(".pitch-tab"));
   const pitchStage = document.getElementById("pitch-stage");
@@ -514,6 +562,179 @@
     }
   }
 
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function normalizeAtsText(value) {
+    return String(value || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9+$%.\s/-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  const PDF_WINANSI_MAP = {
+    8211: 0x96, // –
+    8212: 0x97, // —
+    8216: 0x91, // ‘
+    8217: 0x92, // ’
+    8220: 0x93, // “
+    8221: 0x94, // ”
+    8226: 0x95, // •
+  };
+
+  function escapePdfText(str) {
+    let out = "";
+    for (const ch of String(str || "")) {
+      const code = ch.charCodeAt(0);
+      if (ch === "\\" || ch === "(" || ch === ")") {
+        out += "\\" + ch;
+      } else if (code >= 32 && code <= 126) {
+        out += ch;
+      } else if (code >= 160 && code <= 255) {
+        out += "\\" + code.toString(8).padStart(3, "0");
+      } else if (PDF_WINANSI_MAP[code]) {
+        out += "\\" + PDF_WINANSI_MAP[code].toString(8).padStart(3, "0");
+      } else {
+        out += " ";
+      }
+    }
+    return out;
+  }
+
+  function wrapPdfText(text, maxChars) {
+    const words = String(text || "").split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = "";
+    for (const word of words) {
+      const next = current ? `${current} ${word}` : word;
+      if (next.length <= maxChars) {
+        current = next;
+      } else {
+        if (current) lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+  }
+
+  function buildSinglePagePdfBytes(ops, useSerifFonts = false) {
+    const streamContent = ops.join("\n") + "\n";
+    const f1 = useSerifFonts ? "Times-Roman" : "Helvetica";
+    const f2 = useSerifFonts ? "Times-Bold" : "Helvetica-Bold";
+    const f3 = useSerifFonts ? "Times-Italic" : "Helvetica-Oblique";
+
+    const objects = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n",
+      `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /${f1} /Encoding /WinAnsiEncoding >>\nendobj\n`,
+      `5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /${f2} /Encoding /WinAnsiEncoding >>\nendobj\n`,
+      `6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /${f3} /Encoding /WinAnsiEncoding >>\nendobj\n`,
+      `7 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}endstream\nendobj\n`,
+    ];
+
+    let pdf = "%PDF-1.4\n";
+    const offsets = [0];
+    for (const obj of objects) {
+      offsets.push(pdf.length);
+      pdf += obj;
+    }
+
+    const xrefStart = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n`;
+    pdf += "0000000000 65535 f \n";
+    for (let i = 1; i <= objects.length; i++) {
+      pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+
+    const bytes = new Uint8Array(pdf.length);
+    for (let i = 0; i < pdf.length; i++) {
+      bytes[i] = pdf.charCodeAt(i) & 0xff;
+    }
+    return bytes;
+  }
+
+  function hasCustomCvData(state = cvBuilderState) {
+    return Boolean(
+      state.fullName.trim() ||
+      state.email.trim() ||
+      state.university.trim() ||
+      state.proj1Title.trim() ||
+      state.proj1Bullets.trim()
+    );
+  }
+
+  function resolveCvData(sector, state = cvBuilderState) {
+    const primaryRole = sector.cvTemplate.targetRoles.split("·")[0].trim();
+    const isCustom = hasCustomCvData(state);
+
+    const parseBullets = (raw, fallback) => {
+      const list = String(raw || "")
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^[\s•*\-]+/, "").trim())
+        .filter(Boolean);
+      return list.length ? list : fallback;
+    };
+
+    const contactParts = [
+      state.location.trim() || "Ciudad de México, México",
+      state.phone.trim() || (isCustom ? "" : "+52 [55 0000 0000]"),
+      state.email.trim() || (isCustom ? "" : "[nombre.apellido@correo.com]"),
+      state.linkedin.trim() || (isCustom ? "" : "linkedin.com/in/[tu-perfil]"),
+    ].filter(Boolean);
+
+    const proj1Bullets = parseBullets(
+      state.proj1Bullets,
+      sector.translations.slice(0, 3).map((t) => t.company)
+    );
+
+    const proj2Title = state.proj2Title.trim();
+    const proj2Bullets = parseBullets(
+      state.proj2Bullets,
+      isCustom
+        ? []
+        : [
+          "[Verbo de acción en pasado] + [herramienta técnica usada] + [resultado cuantificable en %, tiempo o monto $].",
+          "[Verbo de acción en pasado] + [colaboración con equipo o cliente] + [entregable o mejora alcanzada].",
+        ]
+    );
+
+    return {
+      isCustom,
+      fullName: state.fullName.trim() || "[NOMBRE(S) APELLIDO(S)]",
+      contactLine: contactParts.join(" • "),
+      location: state.location.trim() || "Ciudad de México, México",
+      university: state.university.trim() || "[NOMBRE DE TU INSTITUCIÓN / UNIVERSIDAD]",
+      degree: "Licenciatura en Negocios Digitales (LND)",
+      graduation: state.graduation.trim() || "Egreso esperado: 2026",
+      summary: state.summary.trim() || sector.cvTemplate.summaryHint,
+      primaryRole,
+      proj1Title: state.proj1Title.trim() || "[Proyecto Aplicado o Prácticas Profesionales]",
+      proj1Org: state.proj1Org.trim() || `${primaryRole} · ${sector.shortName}`,
+      proj1Date: state.proj1Date.trim() || "2026",
+      proj1Bullets,
+      proj2Title: proj2Title || (isCustom ? "" : "[Segundo Proyecto / Servicio Social / Emprendimiento]"),
+      proj2Org: state.proj2Org.trim() || (isCustom ? "" : "[Rol desempeñado]"),
+      proj2Date: state.proj2Date.trim() || "[Mes Año] – [Mes Año]",
+      proj2Bullets,
+      certifications:
+        state.certifications.trim() || "Power BI · Google Analytics 4 · Scrum Fundamentals · SQL",
+      englishLevel:
+        state.englishLevel.trim() || "Inglés B2 (Intermedio Avanzado · +96.5% prima salarial LND)",
+    };
+  }
+
   function triggerFileDownload(filename, content, mimeType = "text/markdown;charset=utf-8") {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -557,111 +778,222 @@
 </html>`;
   }
 
-  function buildCvWordDoc(sector) {
-    const primaryRole = sector.cvTemplate.targetRoles.split("·")[0].trim();
+  function buildCvWordDoc(sector, customState = cvBuilderState) {
+    const cv = resolveCvData(sector, customState);
+    const guideHtml = cv.isCustom
+      ? ""
+      : `<div class="hv-guide">
+    <strong>GUÍA RÁPIDA FORMATO HARVARD ATS (BORRA ESTE RECUADRO ANTES DE ENVIAR):</strong><br />
+    1 página máximo &middot; Sin tablas, sin fotografía ni columnas múltiples &middot; Sector objetivo: <strong>${escapeHtml(sector.fullName)}</strong> (${escapeHtml(sector.salary)} prom.) &middot; Roles afines: ${escapeHtml(sector.cvTemplate.targetRoles)}
+  </div>`;
+
+    const proj2Html = cv.proj2Title
+      ? `
+  <p class="hv-entry"><strong>${escapeHtml(cv.proj2Title)}</strong> | ${escapeHtml(cv.location)}<br />
+  <span class="hv-role">${escapeHtml(cv.proj2Org)}</span> &bull; ${escapeHtml(cv.proj2Date)}</p>
+  ${cv.proj2Bullets.length
+        ? `<ul class="hv-list">${cv.proj2Bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`
+        : ""
+      }`
+      : "";
+
     return `\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
       xmlns="http://www.w3.org/TR/REC-html40">
 <head>
   <meta charset="UTF-8" />
-  <title>CV Formato Harvard LND 2026 - ${sector.shortName}</title>
+  <title>CV Formato Harvard ATS LND 2026 - ${escapeHtml(sector.shortName)}</title>
   <style>
     @page { size: letter; margin: 0.6in 0.65in; }
-    body { font-family: "Times New Roman", Georgia, serif; color: #000000; font-size: 10.5pt; line-height: 1.32; margin: 0; }
+    body { font-family: "Times New Roman", Georgia, serif; color: #000000; font-size: 10.5pt; line-height: 1.34; margin: 0; }
     .hv-header { text-align: center; margin-bottom: 10pt; }
     .hv-name { font-size: 15pt; font-weight: bold; letter-spacing: 0.5pt; text-transform: uppercase; margin: 0 0 3pt; }
     .hv-contact { font-size: 9.5pt; margin: 0; }
     .hv-guide { font-family: Calibri, Arial, sans-serif; font-size: 9pt; color: #333333; border: 1pt dashed #888888; padding: 6pt 8pt; margin-bottom: 10pt; }
     h2 { font-size: 10.5pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.4pt; border-bottom: 1pt solid #000000; padding-bottom: 2pt; margin: 11pt 0 5pt; }
-    table.hv-row { width: 100%; border-collapse: collapse; border: 0; margin: 4pt 0 1pt; }
-    table.hv-row td { border: 0; padding: 0; font-size: 10.5pt; vertical-align: baseline; }
-    .hv-right { text-align: right; white-space: nowrap; }
+    p.hv-entry { margin: 5pt 0 2pt; }
     .hv-role { font-style: italic; }
     ul.hv-list { margin: 3pt 0 6pt 16pt; padding: 0; }
-    ul.hv-list li { margin-bottom: 2.5pt; text-align: justify; }
+    ul.hv-list li { margin-bottom: 2.5pt; }
     p.hv-line { margin: 2pt 0 4pt; }
   </style>
 </head>
 <body>
-  <div class="hv-guide">
-    <strong>GUÍA RÁPIDA FORMATO HARVARD (BORRA ESTE RECUADRO ANTES DE ENVIAR TU CV):</strong><br />
-    1 página máximo &middot; Sin fotografía, sin íconos ni barras de habilidades &middot; Orden cronológico inverso &middot; Sector objetivo: <strong>${sector.fullName}</strong> (${sector.salary} prom.) &middot; Roles afines: ${sector.cvTemplate.targetRoles}
-  </div>
+  ${guideHtml}
 
   <div class="hv-header">
-    <p class="hv-name">[NOMBRE(S) APELLIDO(S)]</p>
-    <p class="hv-contact">Ciudad de México, México &bull; +52 [55 0000 0000] &bull; [nombre.apellido@correo.com] &bull; linkedin.com/in/[tu-perfil] &bull; [portafolio.com]</p>
+    <p class="hv-name">${escapeHtml(cv.fullName)}</p>
+    <p class="hv-contact">${escapeHtml(cv.contactLine)}</p>
   </div>
 
   <h2>Educación</h2>
-  <table class="hv-row">
-    <tr>
-      <td><strong>[NOMBRE DE TU INSTITUCIÓN / UNIVERSIDAD]</strong></td>
-      <td class="hv-right">Ciudad de México, México</td>
-    </tr>
-    <tr>
-      <td class="hv-role">Licenciatura en Negocios Digitales (LND)</td>
-      <td class="hv-right">Egreso esperado: [Mes Año]</td>
-    </tr>
-  </table>
+  <p class="hv-entry"><strong>${escapeHtml(cv.university)}</strong> | ${escapeHtml(cv.location)}<br />
+  <span class="hv-role">${escapeHtml(cv.degree)}</span> &bull; ${escapeHtml(cv.graduation)}</p>
   <p class="hv-line"><strong>Cursos relevantes:</strong> Analítica de Negocios, Inteligencia Comercial, Estrategia Digital, Gestión Ágil de Proyectos.</p>
-  <p class="hv-line"><strong>Resumen enfocado (opcional en perfil junior):</strong> ${sector.cvTemplate.summaryHint}</p>
+  <p class="hv-line"><strong>Perfil enfocado:</strong> ${escapeHtml(cv.summary)}</p>
 
   <h2>Experiencia Aplicada y Proyectos Relevantes</h2>
-  <table class="hv-row">
-    <tr>
-      <td><strong>[Nombre del Proyecto Aplicado o Prácticas Profesionales]</strong></td>
-      <td class="hv-right">Ciudad de México, México</td>
-    </tr>
-    <tr>
-      <td class="hv-role">${primaryRole} (Proyecto Universitario / Prácticas)</td>
-      <td class="hv-right">[Mes Año] &ndash; [Mes Año]</td>
-    </tr>
-  </table>
-  <p class="hv-line"><em>Contexto base sugerido: ${sector.cvTemplate.academicProject}</em></p>
+  <p class="hv-entry"><strong>${escapeHtml(cv.proj1Title)}</strong> | ${escapeHtml(cv.location)}<br />
+  <span class="hv-role">${escapeHtml(cv.proj1Org)}</span> &bull; ${escapeHtml(cv.proj1Date)}</p>
   <ul class="hv-list">
-    ${sector.translations.map((t) => `<li>${t.company}</li>`).join("")}
+    ${cv.proj1Bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}
   </ul>
-  <p class="hv-line"><em>Métricas a cuantificar en tus viñetas: ${sector.cvTemplate.metricsToInclude.join("; ")}.</em></p>
-
-  <table class="hv-row">
-    <tr>
-      <td><strong>[Segundo Proyecto / Servicio Social / Emprendimiento]</strong></td>
-      <td class="hv-right">Ciudad de México, México</td>
-    </tr>
-    <tr>
-      <td class="hv-role">[Rol desempeñado]</td>
-      <td class="hv-right">[Mes Año] &ndash; [Mes Año]</td>
-    </tr>
-  </table>
-  <ul class="hv-list">
-    <li>[Verbo de acción en pasado] + [herramienta técnica usada] + [resultado cuantificable en %, tiempo o monto $].</li>
-    <li>[Verbo de acción en pasado] + [colaboración con equipo o cliente] + [entregable o mejora alcanzada].</li>
-  </ul>
+  ${proj2Html}
 
   <h2>Liderazgo y Actividades Académicas</h2>
-  <table class="hv-row">
-    <tr>
-      <td><strong>Observatorio Laboral Digital (OLD-LND 2026) &middot; Grupo 3GM2</strong></td>
-      <td class="hv-right">Ciudad de México, México</td>
-    </tr>
-    <tr>
-      <td class="hv-role">[Investigador / Analista / Integrante de Proyecto]</td>
-      <td class="hv-right">2026</td>
-    </tr>
-  </table>
+  <p class="hv-entry"><strong>Observatorio Laboral Digital (OLD-LND 2026) &middot; Grupo 3GM2</strong> | ${escapeHtml(cv.location)}<br />
+  <span class="hv-role">Investigador / Analista de Competencias Digitales</span> &bull; 2026</p>
   <ul class="hv-list">
-    <li>Analicé competencias laborales, brechas salariales e indicadores sectoriales en vacantes reales de México para vincular talento LND con la industria.</li>
+    <li>Analicé competencias laborales, brechas salariales e indicadores sectoriales en 185 vacantes reales de México para vincular talento LND con la industria.</li>
   </ul>
 
   <h2>Habilidades Técnicas, Certificaciones e Idiomas</h2>
-  <p class="hv-line"><strong>Competencias Esenciales:</strong> ${sector.linkedin.keywords.siempre.join(", ")}</p>
-  <p class="hv-line"><strong>Especialización (${sector.shortName}):</strong> ${sector.linkedin.keywords.algunas.join(", ")}</p>
-  <p class="hv-line"><strong>Frontera Tecnológica e IA:</strong> ${sector.linkedin.keywords.nunca.join(", ")}</p>
-  <p class="hv-line"><strong>Certificaciones:</strong> [Power BI / Google Analytics 4 / Scrum Fundamentals / SQL]</p>
-  <p class="hv-line"><strong>Idiomas:</strong> Español (Nativo), Inglés ([B1 / B2 / C1] &mdash; <em>Nivel B2&ndash;C1 asociado a +96.5% prima salarial</em>)</p>
+  <p class="hv-line"><strong>Competencias Esenciales:</strong> ${escapeHtml(sector.linkedin.keywords.siempre.join(", "))}</p>
+  <p class="hv-line"><strong>Especialización (${escapeHtml(sector.shortName)}):</strong> ${escapeHtml(sector.linkedin.keywords.algunas.join(", "))}</p>
+  <p class="hv-line"><strong>Frontera Tecnológica e IA:</strong> ${escapeHtml(sector.linkedin.keywords.nunca.join(", "))}</p>
+  <p class="hv-line"><strong>Certificaciones:</strong> ${escapeHtml(cv.certifications)}</p>
+  <p class="hv-line"><strong>Idiomas:</strong> Español (Nativo), ${escapeHtml(cv.englishLevel)}</p>
 </body>
 </html>`;
+  }
+
+  function buildCvPdfBytes(sector, customState = cvBuilderState) {
+    const cv = resolveCvData(sector, customState);
+    const ops = [];
+    const marginX = 46;
+    const rightX = 566;
+    const maxWidthChars = 94;
+    let y = 748;
+
+    const addText = (font, size, x, yPos, text) => {
+      ops.push("0 0 0 rg");
+      ops.push(`BT /${font} ${size} Tf 1 0 0 1 ${x} ${yPos} Tm (${escapePdfText(text)}) Tj ET`);
+    };
+
+    const addCenteredText = (font, size, yPos, text) => {
+      const approxWidth = text.length * size * 0.44;
+      const x = Math.max(marginX, Math.round((612 - approxWidth) / 2));
+      addText(font, size, x, yPos, text);
+    };
+
+    const canDraw = (need = 14) => y - need >= 36;
+
+    const addSectionHeading = (title) => {
+      if (!canDraw(24)) return;
+      y -= 6;
+      addText("F2", 10.5, marginX, y, title.toUpperCase());
+      y -= 4;
+      ops.push("0 0 0 RG 0.8 w");
+      ops.push(`${marginX} ${y} m ${rightX} ${y} l S`);
+      y -= 13;
+    };
+
+    const addWrappedParagraph = (font, size, text, indent = 0, lineHeight = 12.5) => {
+      const lines = wrapPdfText(text, Math.max(40, maxWidthChars - Math.round(indent / 4)));
+      for (const line of lines) {
+        if (!canDraw(lineHeight)) break;
+        addText(font, size, marginX + indent, y, line);
+        y -= lineHeight;
+      }
+    };
+
+    const addBullet = (text) => {
+      const lines = wrapPdfText(text, maxWidthChars - 6);
+      lines.forEach((line, idx) => {
+        if (!canDraw(12)) return;
+        const prefix = idx === 0 ? "•  " : "   ";
+        addText("F1", 9.8, marginX + 6, y, `${prefix}${line}`);
+        y -= 12;
+      });
+    };
+
+    // Cabecera centrada Harvard ATS (texto plano lineal)
+    addCenteredText("F2", 14.5, y, cv.fullName.toUpperCase());
+    y -= 15;
+    const contactLines = wrapPdfText(cv.contactLine, 90);
+    contactLines.slice(0, 2).forEach((line) => {
+      addCenteredText("F1", 9.2, y, line);
+      y -= 12;
+    });
+    y -= 2;
+
+    // 1. Educación
+    addSectionHeading("Educación");
+    if (canDraw(26)) {
+      addText("F2", 10, marginX, y, `${cv.university}  |  ${cv.location}`);
+      y -= 12.5;
+      addText("F3", 9.8, marginX, y, `${cv.degree}  •  ${cv.graduation}`);
+      y -= 13;
+    }
+    addWrappedParagraph(
+      "F1",
+      9.6,
+      "Cursos relevantes: Analítica de Negocios, Inteligencia Comercial, Estrategia Digital, Gestión Ágil de Proyectos.",
+      0,
+      12
+    );
+    addWrappedParagraph("F1", 9.6, `Perfil enfocado: ${cv.summary}`, 0, 12);
+
+    // 2. Experiencia Aplicada y Proyectos
+    addSectionHeading("Experiencia Aplicada y Proyectos Relevantes");
+    if (canDraw(26)) {
+      addText("F2", 10, marginX, y, `${cv.proj1Title}  |  ${cv.location}`);
+      y -= 12.5;
+      addText("F3", 9.8, marginX, y, `${cv.proj1Org}  •  ${cv.proj1Date}`);
+      y -= 13;
+    }
+    cv.proj1Bullets.slice(0, 4).forEach((b) => addBullet(b));
+
+    if (cv.proj2Title && canDraw(32)) {
+      y -= 4;
+      addText("F2", 10, marginX, y, `${cv.proj2Title}  |  ${cv.location}`);
+      y -= 12.5;
+      addText("F3", 9.8, marginX, y, `${cv.proj2Org}  •  ${cv.proj2Date}`);
+      y -= 13;
+      cv.proj2Bullets.slice(0, 3).forEach((b) => addBullet(b));
+    }
+
+    // 3. Liderazgo y Actividades Académicas
+    if (canDraw(44)) {
+      addSectionHeading("Liderazgo y Actividades Académicas");
+      addText("F2", 10, marginX, y, `Observatorio Laboral Digital (OLD-LND 2026) · Grupo 3GM2  |  ${cv.location}`);
+      y -= 12.5;
+      addText("F3", 9.8, marginX, y, "Investigador / Analista de Competencias Digitales  •  2026");
+      y -= 13;
+      addBullet(
+        "Analicé competencias laborales, brechas salariales e indicadores sectoriales en 185 vacantes reales de México para vincular talento LND con la industria."
+      );
+    }
+
+    // 4. Habilidades Técnicas, Certificaciones e Idiomas
+    if (canDraw(58)) {
+      addSectionHeading("Habilidades Técnicas, Certificaciones e Idiomas");
+      addWrappedParagraph(
+        "F1",
+        9.5,
+        `Competencias Esenciales: ${sector.linkedin.keywords.siempre.join(", ")}`,
+        0,
+        12
+      );
+      addWrappedParagraph(
+        "F1",
+        9.5,
+        `Especialización (${sector.shortName}): ${sector.linkedin.keywords.algunas.join(", ")}`,
+        0,
+        12
+      );
+      addWrappedParagraph(
+        "F1",
+        9.5,
+        `Frontera Tecnológica e IA: ${sector.linkedin.keywords.nunca.join(", ")}`,
+        0,
+        12
+      );
+      addWrappedParagraph("F1", 9.5, `Certificaciones: ${cv.certifications}`, 0, 12);
+      addWrappedParagraph("F1", 9.5, `Idiomas: Español (Nativo), ${cv.englishLevel}`, 0, 12);
+    }
+
+    return buildSinglePagePdfBytes(ops, true);
   }
 
   function buildPortfolioWordDoc(sector) {
@@ -759,16 +1091,16 @@
         </div>
         <div class="dossier-trans-grid">
           ${sector.translations
-            .map(
-              (t) => `
+        .map(
+          (t) => `
             <div class="dossier-trans-card">
               <span class="dossier-cat">${t.category}</span>
               <p class="dossier-before"><strong>Antes (Escolar):</strong> “${t.student}”</p>
               <p class="dossier-after"><strong>Después (Empresa):</strong> “${t.company}”</p>
               <p class="dossier-why"><em>Clave Fase 3:</em> ${t.why}</p>
             </div>`
-            )
-            .join("")}
+        )
+        .join("")}
         </div>
       </section>
 
@@ -1045,74 +1377,737 @@
       .join("");
   }
 
+  const ATS_ACTION_VERBS = [
+    "Analicé",
+    "Automaticé",
+    "Coordiné",
+    "Desarrollé",
+    "Diseñé",
+    "Estructuré",
+    "Implementé",
+    "Incrementé",
+    "Lideré",
+    "Modelé",
+    "Optimicé",
+    "Reduje",
+  ];
+
+  const ATS_STOPWORDS = new Set([
+    "para", "como", "con", "sobre", "entre", "desde", "hasta", "donde", "cuando", "quien",
+    "esta", "este", "estos", "estas", "una", "unos", "unas", "los", "las", "del", "por", "que",
+    "sus", "con", "sin", "mas", "pero", "todo", "toda", "todos", "todas", "cada", "area",
+    "experiencia", "conocimientos", "habilidades", "requisitos", "funciones", "trabajo", "equipo",
+    "anos", "anio", "nivel", "manejo", "uso", "buscamos", "perfil", "puesto", "empresa", "sector",
+    "licenciatura", "carrera", "ingles", "espanol", "with", "from", "that", "this", "your", "have",
+    "will", "work", "team", "experience", "skills", "required", "preferred", "role", "ability",
+  ]);
+
+  function getKeywordVariants(keyword) {
+    const base = normalizeAtsText(keyword);
+    const parts = base
+      .split(/[/()·,]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    const variants = new Set([base, ...parts]);
+
+    if (base.includes("excel")) variants.add("excel");
+    if (base.includes("power bi")) {
+      variants.add("power bi");
+      variants.add("powerbi");
+    }
+    if (base.includes("google analytics")) {
+      variants.add("ga4");
+      variants.add("google analytics");
+    }
+    if (base.includes("ia generativa") || base.includes("ai") || base.includes("copilot")) {
+      variants.add("ia");
+      variants.add("inteligencia artificial");
+      variants.add("chatgpt");
+      variants.add("copilot");
+      variants.add("prompts");
+    }
+    if (base.includes("scrum") || base.includes("agile")) {
+      variants.add("scrum");
+      variants.add("agil");
+      variants.add("agile");
+      variants.add("kanban");
+    }
+    if (base.includes("e-commerce") || base.includes("ecommerce")) {
+      variants.add("ecommerce");
+      variants.add("e-commerce");
+      variants.add("comercio electronico");
+    }
+    if (base.includes("kpis")) {
+      variants.add("kpi");
+      variants.add("kpis");
+      variants.add("metricas");
+    }
+    if (base.includes("dashboards")) {
+      variants.add("dashboard");
+      variants.add("tableros");
+    }
+    return Array.from(variants);
+  }
+
+  function keywordMatchesText(normalizedText, keyword) {
+    return getKeywordVariants(keyword).some((variant) => {
+      if (!variant) return false;
+      const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = variant.length <= 3 ? new RegExp(`\\b${escaped}\\b`, "i") : new RegExp(escaped, "i");
+      return pattern.test(normalizedText);
+    });
+  }
+
+  function extractJobKeywords(jobText) {
+    const clean = normalizeAtsText(jobText);
+    if (!clean) return [];
+    const tokens = clean.split(/\s+/).filter((t) => t.length >= 3 && !ATS_STOPWORDS.has(t));
+    const freq = new Map();
+    tokens.forEach((tok) => {
+      if (/^\d+$/.test(tok)) return;
+      freq.set(tok, (freq.get(tok) || 0) + 1);
+    });
+    return Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([word]) => word);
+  }
+
+  function analyzeCvForAts(cvText, jobText, sector) {
+    const raw = String(cvText || "");
+    const norm = normalizeAtsText(raw);
+    const words = raw.trim().split(/\s+/).filter(Boolean);
+    const wordCount = words.length;
+
+    const allSectorKeywords = [
+      ...sector.linkedin.keywords.siempre.map((k) => ({ label: k, tier: "Esencial" })),
+      ...sector.linkedin.keywords.algunas.map((k) => ({ label: k, tier: "Diferenciadora" })),
+      ...sector.linkedin.keywords.nunca.slice(0, 2).map((k) => ({ label: k, tier: "Frontera IA" })),
+    ];
+
+    const foundKeywords = [];
+    const missingKeywords = [];
+    allSectorKeywords.forEach((item) => {
+      if (keywordMatchesText(norm, item.label)) foundKeywords.push(item);
+      else missingKeywords.push(item);
+    });
+
+    const kwRatio = allSectorKeywords.length ? foundKeywords.length / allSectorKeywords.length : 0;
+    const kwPoints = Math.round(kwRatio * 45);
+
+    // Métricas cuantificables y verbos de acción
+    const metricMatches = raw.match(/(\d+\s*%|\$\s*[\d,.]+|\b\d+[kKmM]\b|\b\d+\s*(meses|semanas|horas|usuarios|clientes|vacantes|proyectos|pedidos|registros)\b)/gi) || [];
+    const verbRegex = /\b(analice|automatice|coordine|desarrolle|disene|estructure|implemente|incremente|lidere|modele|optimice|reduje|elabore|gestione|ejecute|construi|evaluate|designed|built|managed|improved|reduced|increased)\b/gi;
+    const verbMatches = norm.match(verbRegex) || [];
+
+    const hasMetrics = metricMatches.length >= 2;
+    const hasSomeMetrics = metricMatches.length === 1;
+    const hasVerbs = verbMatches.length >= 3;
+    const impactPoints =
+      (hasMetrics ? 15 : hasSomeMetrics ? 8 : 0) +
+      (hasVerbs ? 10 : verbMatches.length >= 1 ? 5 : 0);
+
+    // Brecha escolar (frases débiles)
+    const weakMatches = [];
+    const weakChecks = [
+      { re: /\b(lleve la materia|curse la materia|proyecto de la escuela|tarea escolar|materia de)\b/i, msg: "Evita frases escolares ('llevé la materia', 'proyecto escolar'); nómbralo como 'Proyecto Aplicado'." },
+      { re: /\b(se usar|conocimiento basico|conocimientos basicos|nociones de)\b/i, msg: "Reemplaza 'sé usar / conocimientos básicos' por entregas concretas con esa herramienta." },
+      { re: /\b(responsable,?\s*proactivo|trabajo bajo presion|ganas de aprender)\b/i, msg: "Sustituye adjetivos genéricos ('proactivo, responsable') por evidencias cuantificables." },
+    ];
+    weakChecks.forEach((w) => {
+      if (w.re.test(norm)) weakMatches.push(w.msg);
+    });
+    const tonePoints = Math.max(0, 15 - weakMatches.length * 5);
+
+    // Estructura y compatibilidad ATS
+    const hasEmail = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw);
+    const hasLink = /(linkedin\.com|github\.com|portafolio|portfolio|behance|https?:\/\/)/i.test(raw);
+    const hasSections =
+      /\b(educacion|formacion)\b/i.test(norm) &&
+      /\b(experiencia|proyectos)\b/i.test(norm) &&
+      /\b(habilidades|competencias|herramientas|skills)\b/i.test(norm);
+    const goodLength = wordCount >= 180 && wordCount <= 650;
+    const hasBadSymbols = /[★☆●▪■▓░✔✅❌📊📈]/u.test(raw);
+
+    let structPoints = 0;
+    if (hasEmail) structPoints += 3;
+    if (hasLink) structPoints += 3;
+    if (hasSections) structPoints += 4;
+    if (goodLength) structPoints += 3;
+    if (!hasBadSymbols) structPoints += 2;
+
+    // Match con vacante pegada (si aplica)
+    const jobTerms = extractJobKeywords(jobText);
+    const jobFound = [];
+    const jobMissing = [];
+    jobTerms.forEach((term) => {
+      if (keywordMatchesText(norm, term)) jobFound.push(term);
+      else jobMissing.push(term);
+    });
+
+    let totalScore = Math.min(100, kwPoints + impactPoints + tonePoints + structPoints);
+    if (jobTerms.length > 0) {
+      const jobRatio = jobFound.length / jobTerms.length;
+      totalScore = Math.round(totalScore * 0.78 + jobRatio * 100 * 0.22);
+    }
+
+    const findings = [];
+    if (!hasEmail || !hasLink) {
+      findings.push({
+        type: "warn",
+        text: "Incluye correo profesional y enlace directo a LinkedIn/Portafolio en el encabezado.",
+      });
+    }
+    if (!hasSections) {
+      findings.push({
+        type: "warn",
+        text: "Usa encabezados estándar ATS: EDUCACIÓN, EXPERIENCIA / PROYECTOS y HABILIDADES TÉCNICAS.",
+      });
+    }
+    if (!hasMetrics) {
+      findings.push({
+        type: "warn",
+        text: `Agrega al menos 2–3 cifras medibles (%, $, horas ahorradas). Sugeridas en ${sector.shortName}: ${sector.cvTemplate.metricsToInclude.slice(0, 2).join(", ")}.`,
+      });
+    } else {
+      findings.push({
+        type: "ok",
+        text: `Buena cuantificación detectada (${metricMatches.length} indicador(es) numérico(s) en tus logros).`,
+      });
+    }
+    if (!hasVerbs) {
+      findings.push({
+        type: "warn",
+        text: "Inicia tus viñetas con verbos de acción en pasado (Analicé, Diseñé, Implementé, Optimicé).",
+      });
+    } else {
+      findings.push({
+        type: "ok",
+        text: `Uso sólido de verbos de acción (${verbMatches.length} detectados).`,
+      });
+    }
+    if (hasBadSymbols) {
+      findings.push({
+        type: "warn",
+        text: "Elimina emojis, estrellas o barras de progreso (★, ●, ▓): confunden a los parsers ATS.",
+      });
+    }
+    if (!goodLength) {
+      findings.push({
+        type: "warn",
+        text:
+          wordCount < 180
+            ? `Tu CV es muy breve (${wordCount} palabras). Apunta a 250–500 palabras para 1 página Harvard completa.`
+            : `Tu CV excede la extensión óptima (${wordCount} palabras). Sintetiza a 1 página Harvard (250–550 palabras).`,
+      });
+    }
+    weakMatches.forEach((msg) => findings.push({ type: "warn", text: msg }));
+
+    let statusClass = "status-low";
+    let statusLabel = "Requiere optimización ATS";
+    if (totalScore >= 55 && totalScore < 80) {
+      statusClass = "status-mid";
+      statusLabel = "Competitivo (afinar keywords)";
+    } else if (totalScore >= 80) {
+      statusClass = "status-high";
+      statusLabel = "Optimizado para ATS y Harvard";
+    }
+
+    return {
+      totalScore,
+      statusClass,
+      statusLabel,
+      wordCount,
+      foundKeywords,
+      missingKeywords,
+      jobTerms,
+      jobFound,
+      jobMissing,
+      findings,
+    };
+  }
+
+  function renderHarvardPaperMarkup(sector, customState = cvBuilderState) {
+    const cv = resolveCvData(sector, customState);
+    return `
+      <div class="hv-mini-paper" id="hv-live-paper">
+        <div class="hv-mini-head">
+          <strong>${escapeHtml(cv.fullName).toUpperCase()}</strong>
+          <small>${escapeHtml(cv.contactLine)}</small>
+        </div>
+
+        <div class="hv-mini-sec">
+          <div class="hv-mini-title">EDUCACIÓN</div>
+          <div class="hv-mini-row"><b>${escapeHtml(cv.university)}</b><span>${escapeHtml(cv.location)}</span></div>
+          <div class="hv-mini-row italic"><span>${escapeHtml(cv.degree)}</span><span>${escapeHtml(cv.graduation)}</span></div>
+        </div>
+
+        <div class="hv-mini-sec">
+          <div class="hv-mini-title">EXPERIENCIA APLICADA Y PROYECTOS</div>
+          <div class="hv-mini-row"><b>${escapeHtml(cv.proj1Title)}</b><span>${escapeHtml(cv.proj1Date)}</span></div>
+          <div class="hv-mini-row italic"><span>${escapeHtml(cv.proj1Org)}</span><span>${escapeHtml(cv.location)}</span></div>
+          <ul>
+            ${cv.proj1Bullets.slice(0, 3).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}
+          </ul>
+          ${cv.proj2Title
+        ? `
+            <div class="hv-mini-row" style="margin-top:6px;"><b>${escapeHtml(cv.proj2Title)}</b><span>${escapeHtml(cv.proj2Date)}</span></div>
+            <div class="hv-mini-row italic"><span>${escapeHtml(cv.proj2Org)}</span><span>${escapeHtml(cv.location)}</span></div>
+            ${cv.proj2Bullets.length
+          ? `<ul>${cv.proj2Bullets.slice(0, 2).map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`
+          : ""
+        }
+          `
+        : ""
+      }
+        </div>
+
+        <div class="hv-mini-sec">
+          <div class="hv-mini-title">HABILIDADES TÉCNICAS E IDIOMAS</div>
+          <p><b>Esenciales:</b> ${escapeHtml(sector.linkedin.keywords.siempre.join(", "))}</p>
+          <p><b>Sector e IA:</b> ${escapeHtml(sector.linkedin.keywords.algunas.slice(0, 2).join(", "))}, ${escapeHtml(sector.linkedin.keywords.nunca[0])}</p>
+          <p><b>Idiomas y Certificaciones:</b> ${escapeHtml(cv.englishLevel)} · ${escapeHtml(cv.certifications)}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAtsResultsMarkup(sector) {
+    if (!atsAuditorState.cvText.trim()) {
+      return `
+        <div class="ats-empty-state">
+          <strong>Pega el texto de tu CV a la izquierda para auditarlo en tiempo real</strong>
+          <p>
+            Analizaremos la densidad de palabras clave de <b>${escapeHtml(sector.shortName)}</b>,
+            verbos de acción, métricas cuantificables, frases escolares débiles y compatibilidad
+            estructural ATS — todo localmente en tu navegador sin guardar ni enviar tu archivo.
+          </p>
+        </div>
+      `;
+    }
+
+    const res = analyzeCvForAts(atsAuditorState.cvText, atsAuditorState.jobText, sector);
+    const missingListText = res.missingKeywords.map((k) => k.label).join(", ");
+
+    return `
+      <div class="ats-score-box">
+        <div class="ats-score-top">
+          <div>
+            <span class="rubric-badge ${res.statusClass}">${res.statusLabel}</span>
+            <small class="ats-word-count">${res.wordCount} palabras analizadas</small>
+          </div>
+          <strong class="ats-score-num ${res.statusClass}">${res.totalScore}%</strong>
+        </div>
+        <div class="rubric-progress-track">
+          <div
+            class="rubric-progress-fill ${res.statusClass}"
+            style="width: ${res.totalScore}%"
+          ></div>
+        </div>
+      </div>
+
+      <div class="ats-kw-section">
+        <div class="ats-kw-head">
+          <span class="sub-eyebrow" style="margin:0;">Keywords del sector (${res.foundKeywords.length}/${res.foundKeywords.length + res.missingKeywords.length})</span>
+          ${res.missingKeywords.length
+        ? `<button type="button" class="mini-copy-btn" id="copy-missing-ats-kw" data-copy-kw="${escapeHtml(missingListText)}">Copiar faltantes</button>`
+        : ""
+      }
+        </div>
+        <div class="ats-kw-chips">
+          ${res.foundKeywords
+        .map((k) => `<span class="ats-kw-chip found">✓ ${escapeHtml(k.label)}</span>`)
+        .join("")}
+          ${res.missingKeywords
+        .map((k) => `<span class="ats-kw-chip missing" title="Falta incluir en tu CV">+ ${escapeHtml(k.label)}</span>`)
+        .join("")}
+        </div>
+      </div>
+
+      ${res.jobTerms.length
+        ? `
+        <div class="ats-kw-section">
+          <span class="sub-eyebrow">Cruce con tu vacante pegada (${res.jobFound.length}/${res.jobTerms.length} términos clave)</span>
+          <div class="ats-kw-chips">
+            ${res.jobFound.map((t) => `<span class="ats-kw-chip found">✓ ${escapeHtml(t)}</span>`).join("")}
+            ${res.jobMissing.map((t) => `<span class="ats-kw-chip missing">+ ${escapeHtml(t)}</span>`).join("")}
+          </div>
+        </div>
+      `
+        : ""
+      }
+
+      <div class="ats-findings-box">
+        <span class="sub-eyebrow">Diagnóstico y optimización recomendada</span>
+        <ul class="ats-findings-list">
+          ${res.findings
+        .map(
+          (f) => `<li class="finding-${f.type}">${escapeHtml(f.text)}</li>`
+        )
+        .join("")}
+        </ul>
+      </div>
+    `;
+  }
+
   function renderCvAndPortfolio() {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector || !cvPreviewBox) return;
 
-    const primaryRole = sector.cvTemplate.targetRoles.split("·")[0].trim();
+    if (activeCvView === "builder") {
+      cvPreviewBox.innerHTML = `
+        <div class="cv-builder-grid">
+          <form class="cv-preview-block cv-builder-form" id="cv-builder-form" novalidate>
+            <div class="cv-builder-head">
+              <div>
+                <span class="sub-eyebrow" style="margin-bottom:2px;">Paso a paso · Sin tablas ATS</span>
+                <strong>Personaliza tu CV Formato Harvard</strong>
+              </div>
+              <div class="cv-builder-quick-actions">
+                <button type="button" class="mini-action-btn" id="cv-autofill-sector-btn">
+                  Autocompletar con ${escapeHtml(sector.shortName)}
+                </button>
+                <button type="button" class="mini-copy-btn" id="cv-clear-builder-btn">
+                  Limpiar
+                </button>
+              </div>
+            </div>
+
+            <div class="cv-form-grid">
+              <div class="cv-field">
+                <label for="cvb-fullname">Nombre completo</label>
+                <input id="cvb-fullname" type="text" data-cv-field="fullName" value="${escapeHtml(cvBuilderState.fullName)}" placeholder="Ej. Ana Sofía Morales Pérez" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-location">Ciudad</label>
+                <input id="cvb-location" type="text" data-cv-field="location" value="${escapeHtml(cvBuilderState.location)}" placeholder="Ciudad de México, México" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-phone">Teléfono</label>
+                <input id="cvb-phone" type="text" data-cv-field="phone" value="${escapeHtml(cvBuilderState.phone)}" placeholder="+52 55 0000 0000" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-email">Correo profesional</label>
+                <input id="cvb-email" type="email" data-cv-field="email" value="${escapeHtml(cvBuilderState.email)}" placeholder="nombre.apellido@correo.com" />
+              </div>
+              <div class="cv-field cv-field-full">
+                <label for="cvb-linkedin">LinkedIn y/o Portafolio</label>
+                <input id="cvb-linkedin" type="text" data-cv-field="linkedin" value="${escapeHtml(cvBuilderState.linkedin)}" placeholder="linkedin.com/in/tu-perfil · portafolio.com" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-university">Institución / Universidad</label>
+                <input id="cvb-university" type="text" data-cv-field="university" value="${escapeHtml(cvBuilderState.university)}" placeholder="Ej. IPN · ESCA Santo Tomás" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-graduation">Egreso o semestre</label>
+                <input id="cvb-graduation" type="text" data-cv-field="graduation" value="${escapeHtml(cvBuilderState.graduation)}" placeholder="Egreso esperado: Dic 2026" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-proj1-title">Proyecto / Experiencia principal</label>
+                <input id="cvb-proj1-title" type="text" data-cv-field="proj1Title" value="${escapeHtml(cvBuilderState.proj1Title)}" placeholder="Ej. Rediseño de embudo e-commerce" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-proj1-org">Rol desempeñado</label>
+                <input id="cvb-proj1-org" type="text" data-cv-field="proj1Org" value="${escapeHtml(cvBuilderState.proj1Org)}" placeholder="${escapeHtml(sector.cvTemplate.targetRoles.split("·")[0].trim())}" />
+              </div>
+              <div class="cv-field cv-field-full">
+                <label for="cvb-proj1-bullets">Viñetas de impacto (1 por línea · Verbo + Herramienta + % o $)</label>
+                <textarea id="cvb-proj1-bullets" rows="4" data-cv-field="proj1Bullets" placeholder="Una viñeta por línea. Usa 'Autocompletar con ${escapeHtml(sector.shortName)}' para inspirarte.">${escapeHtml(cvBuilderState.proj1Bullets)}</textarea>
+              </div>
+              <div class="cv-field">
+                <label for="cvb-proj2-title">Segundo proyecto / Prácticas (opcional)</label>
+                <input id="cvb-proj2-title" type="text" data-cv-field="proj2Title" value="${escapeHtml(cvBuilderState.proj2Title)}" placeholder="Ej. Servicio Social / Emprendimiento" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-proj2-org">Rol (opcional)</label>
+                <input id="cvb-proj2-org" type="text" data-cv-field="proj2Org" value="${escapeHtml(cvBuilderState.proj2Org)}" placeholder="Analista Jr. / Coordinador" />
+              </div>
+              <div class="cv-field cv-field-full">
+                <label for="cvb-proj2-bullets">Viñetas del segundo proyecto (opcional)</label>
+                <textarea id="cvb-proj2-bullets" rows="2" data-cv-field="proj2Bullets" placeholder="Verbo en pasado + herramienta + resultado cuantificable">${escapeHtml(cvBuilderState.proj2Bullets)}</textarea>
+              </div>
+              <div class="cv-field">
+                <label for="cvb-certs">Certificaciones clave</label>
+                <input id="cvb-certs" type="text" data-cv-field="certifications" value="${escapeHtml(cvBuilderState.certifications)}" placeholder="Power BI · GA4 · Scrum · SQL" />
+              </div>
+              <div class="cv-field">
+                <label for="cvb-english">Nivel de inglés</label>
+                <input id="cvb-english" type="text" data-cv-field="englishLevel" value="${escapeHtml(cvBuilderState.englishLevel)}" placeholder="Inglés B2 (Intermedio Avanzado)" />
+              </div>
+            </div>
+          </form>
+
+          <div class="cv-preview-block cv-harvard-sheet">
+            <span class="sub-eyebrow">Vista previa Harvard en tiempo real (100% ATS)</span>
+            <div id="hv-live-paper-wrap">
+              ${renderHarvardPaperMarkup(sector, cvBuilderState)}
+            </div>
+            <div class="cv-builder-export-bar">
+              <button type="button" class="button button-primary" id="builder-export-pdf-btn">
+                Descargar mi CV en PDF ATS
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14" />
+                </svg>
+              </button>
+              <button type="button" class="button button-secondary" id="builder-export-word-btn">
+                Descargar CV en Word
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      bindCvBuilderEvents(sector);
+      return;
+    }
+
+    if (activeCvView === "auditor") {
+      cvPreviewBox.innerHTML = `
+        <div class="ats-auditor-grid">
+          <div class="cv-preview-block">
+            <div class="cv-builder-head">
+              <div>
+                <span class="sub-eyebrow" style="margin-bottom:2px;">Análisis privado en navegador</span>
+                <strong>Pega el texto de tu CV actual</strong>
+              </div>
+              <div class="cv-builder-quick-actions">
+                <button type="button" class="mini-action-btn" id="ats-load-weak-btn">
+                  Ejemplo escolar
+                </button>
+                <button type="button" class="mini-action-btn" id="ats-load-strong-btn">
+                  Ejemplo optimizado
+                </button>
+                <button type="button" class="mini-copy-btn" id="ats-clear-btn">
+                  Limpiar
+                </button>
+              </div>
+            </div>
+
+            <div class="cv-form-grid" style="margin-top:12px;">
+              <div class="cv-field cv-field-full">
+                <label for="ats-cv-input">Texto completo de tu CV (copia y pega desde Word o PDF)</label>
+                <textarea id="ats-cv-input" rows="9" placeholder="Pega aquí todo el contenido de tu currículum para detectar brechas ATS, palabras clave faltantes y frases escolares...">${escapeHtml(atsAuditorState.cvText)}</textarea>
+              </div>
+              <div class="cv-field cv-field-full">
+                <label for="ats-job-input">Descripción de la vacante objetivo (opcional — para cruce exacto)</label>
+                <textarea id="ats-job-input" rows="4" placeholder="Opcional: pega aquí los requisitos de una oferta real de OCC, Indeed o LinkedIn...">${escapeHtml(atsAuditorState.jobText)}</textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="cv-preview-block" id="ats-results-panel" aria-live="polite">
+            ${renderAtsResultsMarkup(sector)}
+          </div>
+        </div>
+      `;
+      bindAtsAuditorEvents(sector);
+      return;
+    }
+
+    const allSectorKeywords = [
+      ...sector.linkedin.keywords.siempre,
+      ...sector.linkedin.keywords.algunas,
+      ...sector.linkedin.keywords.nunca.slice(0, 2),
+    ].join(", ");
 
     cvPreviewBox.innerHTML = `
       <div class="cv-preview-grid">
         <div class="cv-preview-block cv-harvard-sheet" aria-label="Vista previa de estructura CV Formato Harvard">
           <span class="sub-eyebrow">Vista previa · Formato Harvard (100% ATS)</span>
-          <div class="hv-mini-paper">
-            <div class="hv-mini-head">
-              <strong>NOMBRE APELLIDO</strong>
-              <small>CDMX · Teléfono · Correo · LinkedIn · Portafolio</small>
-            </div>
-
-            <div class="hv-mini-sec">
-              <div class="hv-mini-title">EDUCACIÓN</div>
-              <div class="hv-mini-row"><b>Tu Institución</b><span>CDMX</span></div>
-              <div class="hv-mini-row italic"><span>Licenciatura en Negocios Digitales (LND)</span><span>Egreso 2026</span></div>
-            </div>
-
-            <div class="hv-mini-sec">
-              <div class="hv-mini-title">EXPERIENCIA APLICADA Y PROYECTOS</div>
-              <div class="hv-mini-row"><b>Proyecto Aplicado · ${sector.shortName}</b><span>2026</span></div>
-              <div class="hv-mini-row italic"><span>${primaryRole}</span><span>Proyecto escolar</span></div>
-              <ul>
-                <li>${sector.translations[0].company}</li>
-                <li>${sector.translations[1].company}</li>
-              </ul>
-            </div>
-
-            <div class="hv-mini-sec">
-              <div class="hv-mini-title">LIDERAZGO Y HABILIDADES TÉCNICAS</div>
-              <p><b>Esenciales:</b> ${sector.linkedin.keywords.siempre.join(", ")}</p>
-              <p><b>Sector e IA:</b> ${sector.linkedin.keywords.algunas.slice(0, 2).join(", ")}, ${sector.linkedin.keywords.nunca[0]}</p>
-            </div>
-          </div>
+          ${renderHarvardPaperMarkup(sector, cvBuilderState)}
 
           <div class="hv-rules-strip">
             <span>1 página</span>
+            <span>Sin tablas ni columnas</span>
             <span>Sin foto ni colores</span>
-            <span>1 columna ATS</span>
             <span>Verbo + Métrica</span>
+          </div>
+
+          <div class="cv-ats-checklist-bar">
+            <div class="cv-ats-head">
+              <strong>Reglas críticas anti-rechazo ATS + Banco de verbos</strong>
+              <div class="cv-builder-quick-actions">
+                <button type="button" class="mini-copy-btn" id="copy-ats-verbs-btn">
+                  Copiar verbos ATS
+                </button>
+                <button type="button" class="mini-copy-btn" id="copy-ats-allkw-btn">
+                  Copiar keywords del sector
+                </button>
+              </div>
+            </div>
+            <p class="cv-ats-note">
+              Evita gráficos de barras de nivel (ej. "Excel 80%"), encabezados/pies de página con datos de contacto y tablas invisibles. Usa PDF de texto lineal o .docx de 1 sola columna.
+            </p>
+            <div class="pill-row">
+              ${ATS_ACTION_VERBS.slice(0, 8).map((v) => `<span class="tool-pill">${v}</span>`).join("")}
+            </div>
           </div>
         </div>
 
         <div class="cv-preview-block">
-          <span class="sub-eyebrow">Roles objetivo en ${sector.shortName}</span>
-          <p class="cv-roles-text">${sector.cvTemplate.targetRoles}</p>
-          <p class="cv-hint">${sector.cvTemplate.summaryHint}</p>
+          <span class="sub-eyebrow">Roles objetivo en ${escapeHtml(sector.shortName)}</span>
+          <p class="cv-roles-text">${escapeHtml(sector.cvTemplate.targetRoles)}</p>
+          <p class="cv-hint">${escapeHtml(sector.cvTemplate.summaryHint)}</p>
           <div class="cv-project-box">
             <strong>Proyecto universitario sugerido como experiencia</strong>
-            <p>${sector.cvTemplate.academicProject}</p>
+            <p>${escapeHtml(sector.cvTemplate.academicProject)}</p>
           </div>
 
           <span class="sub-eyebrow" style="margin-top:16px;">Estructura de portafolio (4 bloques)</span>
           <ul class="kit-bullet-list">
-            ${sector.portfolioSections.map((s) => `<li>${s}</li>`).join("")}
+            ${sector.portfolioSections.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}
           </ul>
 
           <span class="sub-eyebrow" style="margin-top:14px;">Métricas que esperan los especialistas</span>
           <div class="pill-row">
-            ${sector.cvTemplate.metricsToInclude.map((m) => `<span class="tool-pill">${m}</span>`).join("")}
+            ${sector.cvTemplate.metricsToInclude.map((m) => `<span class="tool-pill">${escapeHtml(m)}</span>`).join("")}
           </div>
         </div>
       </div>
     `;
+
+    document.getElementById("copy-ats-verbs-btn")?.addEventListener("click", (e) => {
+      copyToClipboard(ATS_ACTION_VERBS.join(" · "), e.currentTarget, "¡Verbos copiados!");
+    });
+    document.getElementById("copy-ats-allkw-btn")?.addEventListener("click", (e) => {
+      copyToClipboard(allSectorKeywords, e.currentTarget, "¡Keywords copiadas!");
+    });
+  }
+
+  function bindCvBuilderEvents(sector) {
+    const formEl = document.getElementById("cv-builder-form");
+    const paperWrap = document.getElementById("hv-live-paper-wrap");
+
+    formEl?.addEventListener("input", (event) => {
+      const target = event.target;
+      const key = target?.getAttribute?.("data-cv-field");
+      if (!key) return;
+      cvBuilderState[key] = target.value;
+      saveCvBuilderState(cvBuilderState);
+      if (paperWrap) {
+        paperWrap.innerHTML = renderHarvardPaperMarkup(sector, cvBuilderState);
+      }
+    });
+
+    document.getElementById("cv-autofill-sector-btn")?.addEventListener("click", () => {
+      const primaryRole = sector.cvTemplate.targetRoles.split("·")[0].trim();
+      if (!cvBuilderState.university.trim()) {
+        cvBuilderState.university = "IPN · Licenciatura en Negocios Digitales";
+      }
+      cvBuilderState.proj1Title = `Proyecto Aplicado en ${sector.shortName}`;
+      cvBuilderState.proj1Org = primaryRole;
+      cvBuilderState.proj1Bullets = sector.translations.map((t) => t.company).join("\n");
+      cvBuilderState.certifications = [...sector.linkedin.keywords.siempre.slice(0, 2), ...sector.linkedin.keywords.algunas.slice(0, 2)].join(" · ");
+      saveCvBuilderState(cvBuilderState);
+      renderCvAndPortfolio();
+      showToast(`Plantilla de logros de ${sector.shortName} cargada al constructor.`);
+    });
+
+    document.getElementById("cv-clear-builder-btn")?.addEventListener("click", () => {
+      Object.assign(cvBuilderState, DEFAULT_CV_BUILDER);
+      saveCvBuilderState(cvBuilderState);
+      renderCvAndPortfolio();
+      showToast("Constructor Harvard reiniciado.");
+    });
+
+    document.getElementById("builder-export-pdf-btn")?.addEventListener("click", () => {
+      document.getElementById("download-cv-pdf-btn")?.click();
+    });
+
+    document.getElementById("builder-export-word-btn")?.addEventListener("click", () => {
+      document.getElementById("download-cv-btn")?.click();
+    });
+  }
+
+  function bindAtsAuditorEvents(sector) {
+    const cvInput = document.getElementById("ats-cv-input");
+    const jobInput = document.getElementById("ats-job-input");
+    const resultsPanel = document.getElementById("ats-results-panel");
+
+    const refreshResults = () => {
+      if (!resultsPanel) return;
+      resultsPanel.innerHTML = renderAtsResultsMarkup(sector);
+      document.getElementById("copy-missing-ats-kw")?.addEventListener("click", (e) => {
+        const kw = e.currentTarget.getAttribute("data-copy-kw") || "";
+        if (kw) copyToClipboard(kw, e.currentTarget, "¡Faltantes copiadas!");
+      });
+    };
+
+    cvInput?.addEventListener("input", () => {
+      atsAuditorState.cvText = cvInput.value;
+      refreshResults();
+    });
+
+    jobInput?.addEventListener("input", () => {
+      atsAuditorState.jobText = jobInput.value;
+      refreshResults();
+    });
+
+    document.getElementById("ats-load-weak-btn")?.addEventListener("click", () => {
+      const sample = [
+        "JUAN PEREZ",
+        "Estudiante de Negocios Digitales",
+        "",
+        "EDUCACIÓN",
+        "Universidad - Semestre 6",
+        "",
+        "EXPERIENCIA",
+        "Proyecto de la escuela: llevé la materia de comercio electrónico y trabajé en equipo para entregar reportes.",
+        "Sé usar Excel y Word, conocimientos básicos de redes sociales. Persona responsable, proactiva y con ganas de aprender.",
+      ].join("\n");
+      atsAuditorState.cvText = sample;
+      if (cvInput) cvInput.value = sample;
+      refreshResults();
+    });
+
+    document.getElementById("ats-load-strong-btn")?.addEventListener("click", () => {
+      const cv = resolveCvData(sector, {
+        ...DEFAULT_CV_BUILDER,
+        fullName: "SOFÍA MORALES PÉREZ",
+        phone: "+52 55 1234 5678",
+        email: "sofia.morales@correo.com",
+        linkedin: "linkedin.com/in/sofia-morales-lnd",
+        university: "IPN · ESCA Santo Tomás",
+        proj1Title: `Proyecto Aplicado · ${sector.shortName}`,
+      });
+      const sample = [
+        cv.fullName,
+        cv.contactLine,
+        "",
+        "EDUCACIÓN",
+        `${cv.university} | ${cv.location}`,
+        `${cv.degree} • ${cv.graduation}`,
+        "",
+        "EXPERIENCIA APLICADA Y PROYECTOS",
+        `${cv.proj1Title} | ${cv.proj1Date}`,
+        ...sector.translations.map((t) => `• ${t.company.replace(/\[X\]/g, "24")}`),
+        "• Optimicé el tablero semanal de métricas reduciendo 30% el tiempo de reporte y mejorando 18% la conversión.",
+        "",
+        "HABILIDADES TÉCNICAS E IDIOMAS",
+        `Esenciales: ${sector.linkedin.keywords.siempre.join(", ")}`,
+        `Especialización: ${sector.linkedin.keywords.algunas.join(", ")}`,
+        `Frontera IA: ${sector.linkedin.keywords.nunca.join(", ")}`,
+        `Idiomas: Español (Nativo), Inglés B2`,
+      ].join("\n");
+      atsAuditorState.cvText = sample;
+      if (cvInput) cvInput.value = sample;
+      refreshResults();
+    });
+
+    document.getElementById("ats-clear-btn")?.addEventListener("click", () => {
+      atsAuditorState.cvText = "";
+      atsAuditorState.jobText = "";
+      if (cvInput) cvInput.value = "";
+      if (jobInput) jobInput.value = "";
+      refreshResults();
+    });
+
+    document.getElementById("copy-missing-ats-kw")?.addEventListener("click", (e) => {
+      const kw = e.currentTarget.getAttribute("data-copy-kw") || "";
+      if (kw) copyToClipboard(kw, e.currentTarget, "¡Faltantes copiadas!");
+    });
   }
 
   function renderPitchStage() {
@@ -1408,7 +2403,22 @@
     }
   });
 
-  // 4. Sub-tabs del Módulo 3 (Pitch 30s / 60s / Inglés / STAR)
+  // 4. Sub-tabs del Módulo 2 (Vista previa / Constructor Harvard / Auditor ATS)
+  cvSubTabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextView = btn.dataset.cvView;
+      if (!nextView) return;
+      activeCvView = nextView;
+      cvSubTabs.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
+      renderCvAndPortfolio();
+    });
+  });
+
+  // 4b. Sub-tabs del Módulo 3 (Pitch 30s / 60s / Inglés / STAR)
   pitchSubTabs.forEach((btn) => {
     btn.addEventListener("click", () => {
       activePitchTab = btn.dataset.pitch;
@@ -1448,18 +2458,36 @@
     renderLinkedInModule();
   });
 
-  // 6. Descargas Directas Word (.doc) y Vista Editorial Dossier PDF
+  // 6. Descargas Directas PDF ATS, Word (.doc) y Vista Editorial Dossier PDF
+  document.getElementById("download-cv-pdf-btn")?.addEventListener("click", () => {
+    const sector = KIT_SECTORS[activeSectorId];
+    if (!sector) return;
+    const isCustom = hasCustomCvData(cvBuilderState);
+    window.dataLayer?.push({
+      event: "download_cv_harvard_pdf",
+      sector_id: sector.id,
+      sector_name: sector.fullName,
+      customized: isCustom,
+    });
+    const suffix = isCustom ? "Personalizado" : sector.id;
+    const pdfBytes = buildCvPdfBytes(sector, cvBuilderState);
+    triggerFileDownload(`CV_Harvard_ATS_${suffix}.pdf`, pdfBytes, "application/pdf");
+  });
+
   document.getElementById("download-cv-btn")?.addEventListener("click", () => {
     const sector = KIT_SECTORS[activeSectorId];
     if (!sector) return;
+    const isCustom = hasCustomCvData(cvBuilderState);
     window.dataLayer?.push({
       event: "download_cv_harvard",
       sector_id: sector.id,
-      sector_name: sector.nombre
+      sector_name: sector.fullName,
+      customized: isCustom,
     });
+    const suffix = isCustom ? "Personalizado" : sector.id;
     triggerFileDownload(
-      `CV_Harvard_LND_2026_${sector.id}.doc`,
-      buildCvWordDoc(sector),
+      `CV_Harvard_ATS_${suffix}.doc`,
+      buildCvWordDoc(sector, cvBuilderState),
       "application/msword;charset=utf-8"
     );
   });
@@ -1545,52 +2573,6 @@
   });
 
   function buildRubricPdfBytes(sector, checkedSet) {
-    const winAnsiMap = {
-      8211: 0x96, // –
-      8212: 0x97, // —
-      8216: 0x91, // ‘
-      8217: 0x92, // ’
-      8220: 0x93, // “
-      8221: 0x94, // ”
-      8226: 0x95, // •
-    };
-
-    const escapePdfText = (str) => {
-      let out = "";
-      for (const ch of String(str || "")) {
-        const code = ch.charCodeAt(0);
-        if (ch === "\\" || ch === "(" || ch === ")") {
-          out += "\\" + ch;
-        } else if (code >= 32 && code <= 126) {
-          out += ch;
-        } else if (code >= 160 && code <= 255) {
-          out += "\\" + code.toString(8).padStart(3, "0");
-        } else if (winAnsiMap[code]) {
-          out += "\\" + winAnsiMap[code].toString(8).padStart(3, "0");
-        } else {
-          out += " ";
-        }
-      }
-      return out;
-    };
-
-    const wrapText = (text, maxChars) => {
-      const words = String(text || "").split(/\s+/).filter(Boolean);
-      const lines = [];
-      let current = "";
-      for (const word of words) {
-        const next = current ? `${current} ${word}` : word;
-        if (next.length <= maxChars) {
-          current = next;
-        } else {
-          if (current) lines.push(current);
-          current = word;
-        }
-      }
-      if (current) lines.push(current);
-      return lines;
-    };
-
     let total = 0;
     const evaluated = RUBRIC_CRITERIA.map((c) => {
       const ok = checkedSet.has(c.id);
@@ -1653,7 +2635,7 @@
       ops.push(`62 644 ${fillWidth} 8 re f`);
     }
 
-    const descLines = wrapText(statusDesc, 88).slice(0, 2);
+    const descLines = wrapPdfText(statusDesc, 88).slice(0, 2);
     descLines.forEach((line, idx) => {
       drawText("F1", 9.5, 62, 626 - idx * 13, line, "0.24 0.26 0.30");
     });
@@ -1671,7 +2653,7 @@
       const detailText = item.ok
         ? `Evidencia validada: ${item.desc}`
         : `Acción sugerida: ${item.tip}`;
-      const detailLines = wrapText(detailText, 92).slice(0, 2);
+      const detailLines = wrapPdfText(detailText, 92).slice(0, 2);
       const boxHeight = 36 + detailLines.length * 13;
       const boxBottom = cursorY - boxHeight + 12;
 
@@ -1717,37 +2699,7 @@
       "0.45 0.47 0.52"
     );
 
-    const streamContent = ops.join("\n") + "\n";
-
-    const objects = [
-      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n",
-      "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
-      "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
-      `6 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}endstream\nendobj\n`,
-    ];
-
-    let pdf = "%PDF-1.4\n";
-    const offsets = [0];
-    for (const obj of objects) {
-      offsets.push(pdf.length);
-      pdf += obj;
-    }
-
-    const xrefStart = pdf.length;
-    pdf += `xref\n0 ${objects.length + 1}\n`;
-    pdf += "0000000000 65535 f \n";
-    for (let i = 1; i <= objects.length; i++) {
-      pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-    }
-    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-
-    const bytes = new Uint8Array(pdf.length);
-    for (let i = 0; i < pdf.length; i++) {
-      bytes[i] = pdf.charCodeAt(i) & 0xff;
-    }
-    return bytes;
+    return buildSinglePagePdfBytes(ops, false);
   }
 
   document.getElementById("download-rubric-btn")?.addEventListener("click", () => {
