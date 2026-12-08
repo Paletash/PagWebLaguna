@@ -16,8 +16,8 @@
   # Control de referrer para proteger URLs y parámetros al salir del sitio
   Referrer-Policy: strict-origin-when-cross-origin
 
-  # Desactivar acceso a hardware y APIs no requeridas por el observatorio
-  Permissions-Policy: accelerometer=(), autoplay=(), camera=(), encrypted-media=(), display-capture=(), geolocation=(), gyroscope=(), interest-cohort=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=()
+  # Desactivar acceso a hardware no requerido (micrófono permitido solo en el mismo origen para dictado de entrevista)
+  Permissions-Policy: accelerometer=(), autoplay=(), camera=(), encrypted-media=(), display-capture=(), geolocation=(), gyroscope=(), interest-cohort=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=()
 
   # Content Security Policy (CSP) adaptada a Google Fonts, Meta Pixel, FormSubmit, Cloudflare Web Analytics y Google Tag Manager (GTM / GA4)
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net https://static.cloudflareinsights.com https://www.googletagmanager.com https://*.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com; script-src-elem 'self' 'unsafe-inline' https://connect.facebook.net https://static.cloudflareinsights.com https://www.googletagmanager.com https://*.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: https://www.facebook.com https://www.google-analytics.com https://*.googletagmanager.com; connect-src 'self' https://formsubmit.co https://connect.facebook.net https://www.facebook.com https://cloudflareinsights.com https://*.cloudflareinsights.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://stats.g.doubleclick.net; frame-src 'self' https://www.googletagmanager.com; form-action 'self' https://formsubmit.co https://www.facebook.com mailto:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';

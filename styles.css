@@ -4849,6 +4849,112 @@ button {
   background: #991b3f;
 }
 
+/* Modo IA con Google Gemini en el Simulador de Entrevista */
+.sim-mode-bar {
+  margin-bottom: 18px;
+}
+
+.sim-ai-composer {
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--white);
+  display: grid;
+  gap: 10px;
+}
+
+.sim-ai-composer[hidden] {
+  display: none;
+}
+
+.sim-ai-composer textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding: 11px 13px;
+  resize: vertical;
+  transition: border-color 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out), background-color 0.16s var(--ease-out);
+}
+
+.sim-ai-composer textarea:focus {
+  outline: none;
+  background: var(--white);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(117, 9, 70, 0.12);
+}
+
+.sim-ai-composer textarea:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.sim-ai-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sim-ai-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sim-ai-counter {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sim-mic-btn.recording {
+  background: #fff1f5;
+  color: #991b3f;
+  border-color: #fda4af;
+}
+
+.sim-ai-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff1f5;
+  border: 1px solid #fecdd3;
+  color: #881337;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.sim-ai-status[hidden] {
+  display: none;
+}
+
+.sim-ai-typing {
+  opacity: 0.85;
+  border-style: dashed;
+}
+
+.sim-ai-privacy-note {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.sim-ai-privacy-note[hidden] {
+  display: none;
+}
+
 /* =========================================================
    BOT FLOTANTE DISCRETO GLOBAL (inyectado desde layout.js)
    ========================================================= */

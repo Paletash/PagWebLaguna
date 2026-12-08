@@ -3151,6 +3151,7 @@
   };
 
   const simSectorBadge = document.getElementById("sim-sector-badge");
+  const simAvatarBadge = document.getElementById("sim-avatar-badge");
   const simRecruiterRole = document.getElementById("sim-recruiter-role");
   const simStepLabel = document.getElementById("sim-step-label");
   const simProgressDots = document.getElementById("sim-progress-dots");
@@ -3160,6 +3161,17 @@
   const simScoreTag = document.getElementById("sim-score-tag");
   const simSummaryText = document.getElementById("sim-summary-text");
   const simResetBtn = document.getElementById("sim-reset-btn");
+  const simModeButtons = Array.from(document.querySelectorAll(".sim-mode-btn"));
+  const simAiComposer = document.getElementById("sim-ai-composer");
+  const simAiInput = document.getElementById("sim-ai-input");
+  const simAiCounter = document.getElementById("sim-ai-counter");
+  const simAiSendBtn = document.getElementById("sim-ai-send-btn");
+  const simAiStatus = document.getElementById("sim-ai-status");
+  const simAiPrivacyNote = document.getElementById("sim-ai-privacy-note");
+  const simAiMicBtn = document.getElementById("sim-ai-mic-btn");
+  const simAiMicLabel = document.getElementById("sim-ai-mic-label");
+
+  let simMode = "guided"; // guided | ai
 
   let simState = {
     step: 0,
@@ -3168,29 +3180,102 @@
     finished: false,
   };
 
+  let simAiState = {
+    turn: 0,
+    totalTurns: 3,
+    score: 0,
+    history: [],
+    finished: false,
+    loading: false,
+    finalVerdict: "",
+    modelUsed: "",
+  };
+
+  let activeSpeechRec = null;
+  let isRecordingSpeech = false;
+
+  function stopSpeechRecognition() {
+    if (activeSpeechRec && isRecordingSpeech) {
+      try {
+        activeSpeechRec.stop();
+      } catch {}
+    }
+    isRecordingSpeech = false;
+    if (simAiMicBtn) {
+      simAiMicBtn.classList.remove("recording");
+      simAiMicBtn.setAttribute("aria-pressed", "false");
+    }
+    if (simAiMicLabel) simAiMicLabel.textContent = "Dictar por voz";
+  }
+
+  function updateSimAiCounter() {
+    if (!simAiCounter || !simAiInput) return;
+    simAiCounter.textContent = `${simAiInput.value.length} / 1200`;
+  }
+
+  function setSimAiStatus(message, showSwitchToGuided = false) {
+    if (!simAiStatus) return;
+    if (!message) {
+      simAiStatus.hidden = true;
+      simAiStatus.innerHTML = "";
+      return;
+    }
+    simAiStatus.hidden = false;
+    simAiStatus.innerHTML = `
+      <span>${escapeHtml(message)}</span>
+      ${
+        showSwitchToGuided
+          ? '<button type="button" class="mini-action-btn" id="sim-fallback-guided-btn">Continuar en Modo Guiado</button>'
+          : ""
+      }
+    `;
+    document.getElementById("sim-fallback-guided-btn")?.addEventListener("click", () => {
+      switchSimMode("guided");
+    });
+  }
+
   function renderInterviewSimulator() {
     if (!simTranscript || !simChoices) return;
     const sector = KIT_SECTORS[activeSectorId];
     const scenario = INTERVIEW_SCENARIOS[activeSectorId];
     if (!sector || !scenario) return;
 
-    const totalQ = scenario.questions.length;
+    const isAi = simMode === "ai";
+    const totalQ = isAi ? simAiState.totalTurns : scenario.questions.length;
+    const currentStep = isAi ? simAiState.turn : simState.step;
+    const currentScore = isAi ? simAiState.score : simState.score;
+    const isFinished = isAi ? simAiState.finished : simState.finished;
+    const currentHistory = isAi ? simAiState.history : simState.history;
 
     if (simSectorBadge) simSectorBadge.textContent = `Sector: ${sector.shortName}`;
-    if (simRecruiterRole) simRecruiterRole.textContent = scenario.recruiter;
+    if (simAvatarBadge) simAvatarBadge.textContent = isAi ? "IA" : "RH";
+    if (simRecruiterRole) {
+      simRecruiterRole.textContent = isAi
+        ? `${scenario.recruiter} · Google Gemini`
+        : scenario.recruiter;
+    }
     if (simStepLabel) {
-      simStepLabel.textContent = simState.finished
-        ? `Entrevista completada · ${totalQ} de ${totalQ} preguntas`
-        : `Pregunta ${simState.step + 1} de ${totalQ} · ${scenario.questions[simState.step].topic}`;
+      if (isFinished) {
+        simStepLabel.textContent = `Entrevista completada · ${totalQ} de ${totalQ} preguntas`;
+      } else if (isAi) {
+        const lastQuestion = [...currentHistory].reverse().find((e) => e.type === "question");
+        simStepLabel.textContent = `Pregunta ${Math.min(currentStep + 1, totalQ)} de ${totalQ} · ${
+          lastQuestion?.topic || "Entrevista abierta IA"
+        }`;
+      } else {
+        simStepLabel.textContent = `Pregunta ${currentStep + 1} de ${totalQ} · ${
+          scenario.questions[currentStep].topic
+        }`;
+      }
     }
 
     if (simProgressDots) {
-      simProgressDots.innerHTML = scenario.questions
+      simProgressDots.innerHTML = Array.from({ length: totalQ })
         .map((_, idx) => {
           const cls =
-            idx < simState.step || simState.finished
+            idx < currentStep || isFinished
               ? "done"
-              : idx === simState.step
+              : idx === currentStep
                 ? "current"
                 : "";
           return `<span class="sim-dot ${cls}"></span>`;
@@ -3198,15 +3283,15 @@
         .join("");
     }
 
-    if (simScoreNum) simScoreNum.textContent = `${simState.score} / 100`;
+    if (simScoreNum) simScoreNum.textContent = `${currentScore} / 100`;
     if (simScoreTag) {
-      if (!simState.finished && simState.step === 0) {
+      if (!isFinished && currentStep === 0) {
         simScoreTag.className = "sim-level-tag";
-        simScoreTag.textContent = "En curso";
-      } else if (simState.score >= 80) {
+        simScoreTag.textContent = isAi ? "IA lista" : "En curso";
+      } else if (currentScore >= 80) {
         simScoreTag.className = "sim-level-tag level-expert";
         simScoreTag.textContent = "Modo Especialista";
-      } else if (simState.score >= 50) {
+      } else if (currentScore >= 50) {
         simScoreTag.className = "sim-level-tag level-mid";
         simScoreTag.textContent = "Nivel Intermedio";
       } else {
@@ -3215,40 +3300,70 @@
       }
     }
 
-    // Construir transcripción de la entrevista
-    const itemsHtml = simState.history
+    if (simAiPrivacyNote) simAiPrivacyNote.hidden = !isAi;
+
+    // Construir transcripción de la entrevista (escapada contra XSS)
+    const itemsHtml = currentHistory
       .map((entry) => {
         if (entry.type === "question") {
-          return `<div class="sim-msg sim-msg-recruiter"><small>${entry.topic}</small><p>${entry.text}</p></div>`;
+          return `<div class="sim-msg sim-msg-recruiter"><small>${escapeHtml(entry.topic)}</small><p>${escapeHtml(entry.text)}</p></div>`;
         }
         if (entry.type === "answer") {
-          return `<div class="sim-msg sim-msg-user"><p>${entry.text}</p></div>`;
+          return `<div class="sim-msg sim-msg-user"><p>${escapeHtml(entry.text)}</p></div>`;
         }
-        return `<div class="sim-msg sim-msg-feedback fb-${entry.level}"><strong>${entry.label} (+${entry.points} pts):</strong> ${entry.text}</div>`;
+        return `<div class="sim-msg sim-msg-feedback fb-${escapeHtml(entry.level)}"><strong>${escapeHtml(entry.label)} (+${entry.points} pts):</strong> ${escapeHtml(entry.text)}</div>`;
       })
       .join("");
 
-    simTranscript.innerHTML = itemsHtml;
+    const typingHtml =
+      isAi && simAiState.loading
+        ? '<div class="sim-msg sim-msg-recruiter sim-ai-typing"><small>Google Gemini</small><p>Analizando tu respuesta frente a los criterios de especialistas...</p></div>'
+        : "";
+
+    simTranscript.innerHTML = itemsHtml + typingHtml;
     simTranscript.scrollTop = simTranscript.scrollHeight;
 
-    if (simState.finished) {
+    if (isFinished) {
       const verdict =
-        simState.score >= 80
+        (isAi && simAiState.finalVerdict) ||
+        (currentScore >= 80
           ? `¡Excelente desempeño para ${sector.shortName}! Tu discurso proyecta lenguaje de negocio, métricas y herramientas alineadas a 2026.`
-          : simState.score >= 50
+          : currentScore >= 50
             ? `Buen avance en ${sector.shortName}, pero aún puedes elevar tu impacto. Refuerza el Módulo 1 (Traductor) y el Módulo 3 (Método STAR).`
-            : `Tus respuestas aún suenan en formato escolar frente a lo que espera ${sector.shortName}. Practica primero en el Módulo 1 (Traductor) y vuelve a intentarlo.`;
+            : `Tus respuestas aún suenan en formato escolar frente a lo que espera ${sector.shortName}. Practica primero en el Módulo 1 (Traductor) y vuelve a intentarlo.`);
 
       if (simSummaryText) simSummaryText.textContent = verdict;
+      if (simAiComposer) simAiComposer.hidden = true;
+      simChoices.hidden = false;
       simChoices.innerHTML = `
         <div class="sim-finish-bar">
-          <p><strong>Resultado final: ${simState.score}/100</strong> — ${verdict}</p>
+          <p><strong>Resultado final: ${currentScore}/100</strong> — ${escapeHtml(verdict)}</p>
           <button type="button" class="button button-primary" id="sim-replay-btn">Practicar de nuevo</button>
         </div>
       `;
       document.getElementById("sim-replay-btn")?.addEventListener("click", resetInterviewSimulator);
       return;
     }
+
+    if (isAi) {
+      simChoices.hidden = true;
+      simChoices.innerHTML = "";
+      if (simAiComposer) simAiComposer.hidden = false;
+      if (simAiInput) simAiInput.disabled = simAiState.loading;
+      if (simAiSendBtn) {
+        simAiSendBtn.disabled = simAiState.loading;
+        simAiSendBtn.textContent = simAiState.loading ? "Evaluando..." : "Evaluar respuesta";
+      }
+      if (simSummaryText && simAiState.turn === 0) {
+        simSummaryText.innerHTML =
+          'Responde con tus propias palabras (o usando el micrófono). <strong>Google Gemini</strong> calificará tu respuesta en tiempo real con los criterios de <strong>OLD-LND 2026</strong> y te hará preguntas de seguimiento.';
+      }
+      return;
+    }
+
+    // Modo guiado tradicional
+    if (simAiComposer) simAiComposer.hidden = true;
+    simChoices.hidden = false;
 
     if (simSummaryText && simState.step === 0) {
       simSummaryText.innerHTML =
@@ -3269,19 +3384,233 @@
   }
 
   function resetInterviewSimulator() {
+    stopSpeechRecognition();
+    setSimAiStatus("");
     const scenario = INTERVIEW_SCENARIOS[activeSectorId];
     if (!scenario) return;
     const firstQ = scenario.questions[0];
+
     simState = {
       step: 0,
       score: 0,
       finished: false,
       history: [{ type: "question", topic: firstQ.topic, text: firstQ.prompt }],
     };
+
+    simAiState = {
+      turn: 0,
+      totalTurns: 3,
+      score: 0,
+      finished: false,
+      loading: false,
+      finalVerdict: "",
+      modelUsed: "",
+      history: [{ type: "question", topic: firstQ.topic, text: firstQ.prompt }],
+    };
+
+    if (simAiInput) {
+      simAiInput.value = "";
+      updateSimAiCounter();
+    }
+
     renderInterviewSimulator();
   }
 
+  function switchSimMode(nextMode) {
+    if (nextMode !== "guided" && nextMode !== "ai") return;
+    stopSpeechRecognition();
+    simMode = nextMode;
+    simModeButtons.forEach((btn) => {
+      const active = btn.dataset.simMode === nextMode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    setSimAiStatus("");
+    renderInterviewSimulator();
+    if (nextMode === "ai" && !simAiState.finished) {
+      simAiInput?.focus();
+    }
+  }
+
+  simModeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => switchSimMode(btn.dataset.simMode));
+  });
+
+  simAiInput?.addEventListener("input", updateSimAiCounter);
+  simAiInput?.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      simAiComposer?.requestSubmit();
+    }
+  });
+
+  // Dictado por voz nativo del navegador (Chrome / Edge, costo $0)
+  const SpeechRecCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRecCtor && simAiMicBtn) {
+    simAiMicBtn.hidden = false;
+    simAiMicBtn.addEventListener("click", () => {
+      if (simAiState.loading) return;
+      if (isRecordingSpeech) {
+        stopSpeechRecognition();
+        return;
+      }
+
+      try {
+        const rec = new SpeechRecCtor();
+        rec.lang = "es-MX";
+        rec.interimResults = false;
+        rec.continuous = false;
+        activeSpeechRec = rec;
+        isRecordingSpeech = true;
+        simAiMicBtn.classList.add("recording");
+        simAiMicBtn.setAttribute("aria-pressed", "true");
+        if (simAiMicLabel) simAiMicLabel.textContent = "Escuchando...";
+
+        rec.onresult = (evt) => {
+          const spoken = Array.from(evt.results)
+            .map((r) => r[0]?.transcript || "")
+            .join(" ")
+            .trim();
+          if (spoken && simAiInput) {
+            const sep = simAiInput.value.trim() ? " " : "";
+            simAiInput.value = `${simAiInput.value}${sep}${spoken}`.slice(0, 1200);
+            updateSimAiCounter();
+          }
+        };
+
+        rec.onerror = () => {
+          stopSpeechRecognition();
+          showToast("No se pudo acceder al micrófono. Puedes escribir tu respuesta directamente.");
+        };
+
+        rec.onend = () => {
+          stopSpeechRecognition();
+        };
+
+        rec.start();
+      } catch {
+        stopSpeechRecognition();
+      }
+    });
+  }
+
+  simAiComposer?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (simMode !== "ai" || simAiState.loading || simAiState.finished) return;
+    stopSpeechRecognition();
+    setSimAiStatus("");
+
+    const answer = simAiInput?.value.trim() || "";
+    if (answer.length < 4) {
+      setSimAiStatus("Escribe al menos una frase breve para que el entrevistador IA pueda evaluarte.");
+      simAiInput?.focus();
+      return;
+    }
+
+    if (window.location.protocol === "file:") {
+      setSimAiStatus(
+        "El Modo IA requiere ejecutarse sobre Cloudflare Pages (Preview o dominio publicado) para proteger tu API Key de Google Gemini.",
+        true
+      );
+      return;
+    }
+
+    const nextTurn = simAiState.turn + 1;
+    const apiHistory = simAiState.history
+      .filter((h) => h.type === "question" || h.type === "answer")
+      .map((h) => ({
+        role: h.type === "question" ? "recruiter" : "candidate",
+        text: h.text,
+      }));
+
+    simAiState.history.push({ type: "answer", text: answer });
+    simAiState.loading = true;
+    if (simAiInput) {
+      simAiInput.value = "";
+      updateSimAiCounter();
+    }
+    renderInterviewSimulator();
+
+    try {
+      const response = await fetch("/api/interview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sectorId: activeSectorId,
+          turn: nextTurn,
+          history: apiHistory,
+          answer,
+        }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) {
+        throw {
+          status: response.status,
+          code: data?.code || "ERROR",
+          message:
+            data?.error ||
+            "No se pudo conectar con Google Gemini en este momento. Puedes continuar en Modo Guiado.",
+        };
+      }
+
+      const labelMap = {
+        especialista: "Feedback Gemini · Nivel Especialista",
+        intermedio: "Feedback Gemini · Nivel Intermedio",
+        escolar: "Feedback Gemini · Brecha Fase 3",
+      };
+
+      simAiState.score = Math.min(100, simAiState.score + Number(data.points || 0));
+      simAiState.turn = nextTurn;
+      simAiState.modelUsed = data.model || "";
+      simAiState.history.push({
+        type: "feedback",
+        level: data.level || "intermedio",
+        label: labelMap[data.level] || "Feedback Gemini",
+        points: Number(data.points || 0),
+        text: data.feedback || "",
+      });
+
+      window.dataLayer?.push({
+        event: "sim_ai_turn",
+        sector_id: activeSectorId,
+        turn: nextTurn,
+        level: data.level || "intermedio",
+        points: Number(data.points || 0),
+      });
+
+      if (data.finished || nextTurn >= simAiState.totalTurns) {
+        simAiState.finished = true;
+        simAiState.finalVerdict = data.final_verdict || "";
+      } else {
+        simAiState.history.push({
+          type: "question",
+          topic: data.next_topic || "Pregunta de seguimiento",
+          text: data.next_question,
+        });
+      }
+    } catch (err) {
+      // Restaura la respuesta en el campo para no perderla y retira el turno fallido
+      simAiState.history.pop();
+      if (simAiInput) {
+        simAiInput.value = answer;
+        updateSimAiCounter();
+      }
+      const msg =
+        err?.message ||
+        "No fue posible contactar con /api/interview. Verifica la conexión o usa el Modo Guiado.";
+      setSimAiStatus(msg, true);
+    } finally {
+      simAiState.loading = false;
+      renderInterviewSimulator();
+      if (!simAiState.finished && simMode === "ai") {
+        simAiInput?.focus();
+      }
+    }
+  });
+
   simChoices?.addEventListener("click", (event) => {
+    if (simMode !== "guided") return;
     const btn = event.target.closest("[data-sim-opt]");
     if (!btn || simState.finished) return;
 

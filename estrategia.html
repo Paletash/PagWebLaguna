@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=2026.5" />
+  <link rel="stylesheet" href="./styles.css?v=2026.6" />
 </head>
 
 <body data-page="estrategia">
@@ -366,16 +366,16 @@
           </section>
         </div>
 
-        <!-- BOT SIMULADOR DE ENTREVISTA LND (OPCIÓN 2 · SINCRONIZADO POR SECTOR) -->
+        <!-- BOT SIMULADOR DE ENTREVISTA LND (HÍBRIDO: GUIADO + IA GOOGLE GEMINI) -->
         <section class="sim-section" id="simulador-entrevista" aria-labelledby="sim-heading">
           <div class="sim-header">
             <div>
-              <span class="module-pill">Entrenador Interactivo · Bot Reclutador</span>
+              <span class="module-pill">Entrenador Interactivo · Modo Guiado + IA Gemini</span>
               <h2 id="sim-heading">Simulador de Entrevista LND por Sector</h2>
               <p>
-                Pon a prueba tu discurso frente a un reclutador simulado. Responde 3 preguntas
-                reales adaptadas al sector elegido arriba y recibe retroalimentación inmediata
-                basada en los criterios de especialistas (Fase 3).
+                Pon a prueba tu discurso frente a un reclutador simulado. Practica con opciones
+                rápidas o responde abiertamente (por texto o voz) frente al entrevistador con
+                Google Gemini calibrado con los criterios de especialistas (Fase 3).
               </p>
             </div>
             <div class="sim-meta-actions">
@@ -386,11 +386,20 @@
             </div>
           </div>
 
+          <div class="pitch-tabs sim-mode-bar" role="group" aria-label="Modo del simulador de entrevista">
+            <button type="button" class="pitch-tab sim-mode-btn active" data-sim-mode="guided" aria-pressed="true">
+              Modo Guiado (Opciones A / B / C)
+            </button>
+            <button type="button" class="pitch-tab sim-mode-btn english-tab" data-sim-mode="ai" aria-pressed="false">
+              Entrevista Libre con IA (Google Gemini)
+            </button>
+          </div>
+
           <div class="sim-shell">
             <div class="sim-chat-window">
               <div class="sim-chat-topbar">
                 <div class="sim-recruiter-id">
-                  <span class="sim-avatar" aria-hidden="true">RH</span>
+                  <span class="sim-avatar" id="sim-avatar-badge" aria-hidden="true">RH</span>
                   <div>
                     <strong id="sim-recruiter-role">Especialista de Talento · Diseño de Sistemas</strong>
                     <small id="sim-step-label">Pregunta 1 de 3 · Evaluación por competencias</small>
@@ -401,6 +410,40 @@
 
               <div class="sim-transcript" id="sim-transcript" role="log" aria-live="polite"></div>
               <div class="sim-choices" id="sim-choices" aria-label="Opciones de respuesta para la entrevista"></div>
+
+              <form class="sim-ai-composer" id="sim-ai-composer" hidden novalidate>
+                <label class="skip-link" for="sim-ai-input">Escribe o dicta tu respuesta para el entrevistador IA</label>
+                <textarea
+                  id="sim-ai-input"
+                  rows="3"
+                  maxlength="1200"
+                  placeholder="Responde como en una entrevista real (usa verbos de acción, herramientas del sector y métricas medibles)..."
+                ></textarea>
+                <div class="sim-ai-footer">
+                  <div class="sim-ai-tools">
+                    <button
+                      type="button"
+                      class="mini-action-btn sim-mic-btn"
+                      id="sim-ai-mic-btn"
+                      hidden
+                      aria-pressed="false"
+                      title="Dictar respuesta con micrófono"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                        <line x1="12" x2="12" y1="19" y2="22" />
+                      </svg>
+                      <span id="sim-ai-mic-label">Dictar por voz</span>
+                    </button>
+                    <small class="sim-ai-counter" id="sim-ai-counter">0 / 1200</small>
+                  </div>
+                  <button type="submit" class="button button-primary" id="sim-ai-send-btn">
+                    Evaluar respuesta
+                  </button>
+                </div>
+                <div class="sim-ai-status" id="sim-ai-status" role="alert" hidden></div>
+              </form>
             </div>
 
             <aside class="sim-summary-panel" id="sim-summary-panel" aria-live="polite">
@@ -414,13 +457,18 @@
                 en <strong>Modo Estudiante</strong> o en <strong>Modo Especialista</strong>.
               </p>
               <ul class="sim-legend">
-                <li><span class="dot-expert"></span><strong>Especialista (+34 pts):</strong> Verbo de acción +
+                <li><span class="dot-expert"></span><strong>Especialista (+26 a 34 pts):</strong> Verbo de acción +
                   herramienta + impacto medible.</li>
-                <li><span class="dot-mid"></span><strong>Intermedia (+20 pts):</strong> Conocimiento técnico correcto,
+                <li><span class="dot-mid"></span><strong>Intermedia (+14 a 25 pts):</strong> Conocimiento técnico correcto,
                   pero sin métrica de negocio.</li>
-                <li><span class="dot-student"></span><strong>Escolar (+5 pts):</strong> Enfoque pasivo basado solo en
+                <li><span class="dot-student"></span><strong>Escolar (0 a 13 pts):</strong> Enfoque pasivo basado solo en
                   materias cursadas.</li>
               </ul>
+              <p class="sim-ai-privacy-note" id="sim-ai-privacy-note" hidden>
+                <strong>Modo IA (Google Gemini):</strong> tus respuestas de práctica se procesan en
+                tiempo real vía Google Gemini API (capa gratuita). Evita ingresar datos personales
+                sensibles.
+              </p>
             </aside>
           </div>
         </section>
@@ -615,7 +663,7 @@
 
   <script src="./layout.js?v=2026.4" defer></script>
   <script src="./script.js?v=2026.5" defer></script>
-  <script src="./kit.js?v=2026.5" defer></script>
+  <script src="./kit.js?v=2026.6" defer></script>
 </body>
 
 </html>
