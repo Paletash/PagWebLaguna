@@ -3269,11 +3269,30 @@
 
   let activeSpeechRec = null;
   let isRecordingSpeech = false;
+  let activeUtterance = null;
+  let speakDelayTimer = null;
 
   function stopRecruiterVoice() {
     if (!supportsSpeechSynthesis) return;
+    if (speakDelayTimer) {
+      window.clearTimeout(speakDelayTimer);
+      speakDelayTimer = null;
+    }
+    activeUtterance = null;
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
+  }
+
+  function unlockSpeechForMobile() {
+    if (!supportsSpeechSynthesis || !simVoiceEnabled) return;
+    try {
+      const u = new SpeechSynthesisUtterance(" ");
+      u.lang = "es-MX";
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
     } catch {}
   }
 
@@ -3282,17 +3301,19 @@
   function pickBestSpanishVoice() {
     if (!supportsSpeechSynthesis) return null;
     const voices = window.speechSynthesis.getVoices() || [];
-    const esVoices = voices.filter((v) => String(v.lang || "").toLowerCase().startsWith("es"));
+    const esVoices = voices.filter((v) =>
+      String(v.lang || "").replace("_", "-").toLowerCase().startsWith("es")
+    );
     if (!esVoices.length) return null;
 
     const scoreVoice = (v) => {
-      const lang = String(v.lang || "").toLowerCase();
+      const lang = String(v.lang || "").replace("_", "-").toLowerCase();
       const name = String(v.name || "").toLowerCase();
       let score = 0;
 
-      // Máxima prioridad a voces neuronales/online (Edge Natural / Google Chrome)
-      if (/natural|online/.test(name)) score += 120;
-      if (/dalia|jorge|paulina|paloma|monica|juan/.test(name)) score += 45;
+      // Máxima prioridad a voces neuronales/online y voces mejoradas de iOS/Edge/Chrome
+      if (/natural|online|enhanced|premium|siri/.test(name)) score += 120;
+      if (/dalia|jorge|paulina|paloma|monica|juan/.test(name)) score += 50;
       if (/google/.test(name)) score += 90;
       if (!v.localService) score += 35;
 
@@ -3320,16 +3341,41 @@
 
   function speakRecruiterText(text, force = false) {
     if (!supportsSpeechSynthesis || !text || (!simVoiceEnabled && !force)) return;
-    stopRecruiterVoice();
-    try {
-      const utterance = new SpeechSynthesisUtterance(String(text));
-      utterance.lang = "es-MX";
-      utterance.rate = 0.98;
-      utterance.pitch = 1.0;
-      const voice = cachedSpanishVoice || pickBestSpanishVoice();
-      if (voice) utterance.voice = voice;
-      window.speechSynthesis.speak(utterance);
-    } catch {}
+    const synth = window.speechSynthesis;
+    const wasBusy = Boolean(synth.speaking || synth.pending);
+
+    const runSpeak = () => {
+      try {
+        if (synth.paused) synth.resume();
+        const utterance = new SpeechSynthesisUtterance(String(text));
+        utterance.lang = "es-MX";
+        utterance.rate = 0.98;
+        utterance.pitch = 1.0;
+        const voice = cachedSpanishVoice || pickBestSpanishVoice();
+        if (voice) {
+          utterance.voice = voice;
+          if (voice.lang) utterance.lang = voice.lang.replace("_", "-");
+        }
+        activeUtterance = utterance;
+        utterance.onend = () => {
+          if (activeUtterance === utterance) activeUtterance = null;
+        };
+        utterance.onerror = () => {
+          if (activeUtterance === utterance) activeUtterance = null;
+        };
+        synth.speak(utterance);
+      } catch {}
+    };
+
+    if (wasBusy) {
+      stopRecruiterVoice();
+      speakDelayTimer = window.setTimeout(() => {
+        speakDelayTimer = null;
+        runSpeak();
+      }, 65);
+    } else {
+      runSpeak();
+    }
   }
 
   function getLatestRecruiterSpokenText() {
@@ -3743,6 +3789,9 @@
       );
       return;
     }
+
+    // Desbloquea la síntesis de voz en iOS Safari dentro del gesto síncrono antes del await fetch
+    unlockSpeechForMobile();
 
     const nextTurn = simAiState.turn + 1;
     const apiHistory = simAiState.history
