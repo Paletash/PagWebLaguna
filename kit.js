@@ -3206,7 +3206,9 @@
     } catch {}
   }
 
-  function getBestSpanishVoice() {
+  let cachedSpanishVoice = null;
+
+  function pickBestSpanishVoice() {
     if (!supportsSpeechSynthesis) return null;
     const voices = window.speechSynthesis.getVoices() || [];
     const esVoices = voices.filter((v) => String(v.lang || "").toLowerCase().startsWith("es"));
@@ -3216,14 +3218,33 @@
       const lang = String(v.lang || "").toLowerCase();
       const name = String(v.name || "").toLowerCase();
       let score = 0;
+
+      // Máxima prioridad a voces neuronales/online (Edge Natural / Google Chrome)
+      if (/natural|online/.test(name)) score += 120;
+      if (/dalia|jorge|paulina|paloma|monica|juan/.test(name)) score += 45;
+      if (/google/.test(name)) score += 90;
+      if (!v.localService) score += 35;
+
+      // Preferencia de acento
       if (lang === "es-mx") score += 40;
       else if (lang === "es-us" || lang === "es-419") score += 25;
       else if (lang.startsWith("es-")) score += 10;
-      if (/natural|google|microsoft/.test(name)) score += 15;
+
+      // Penalizar voces SAPI clásicas robóticas si existe alternativa online/natural
+      if (/sabina|raul|helena|pablo|desktop/.test(name) && !/natural|online/.test(name)) {
+        score -= 40;
+      }
+
       return score;
     };
 
-    return esVoices.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a))[0];
+    cachedSpanishVoice = esVoices.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a))[0];
+    return cachedSpanishVoice;
+  }
+
+  if (supportsSpeechSynthesis) {
+    pickBestSpanishVoice();
+    window.speechSynthesis.addEventListener?.("voiceschanged", pickBestSpanishVoice);
   }
 
   function speakRecruiterText(text, force = false) {
@@ -3232,8 +3253,9 @@
     try {
       const utterance = new SpeechSynthesisUtterance(String(text));
       utterance.lang = "es-MX";
-      utterance.rate = 1.02;
-      const voice = getBestSpanishVoice();
+      utterance.rate = 0.98;
+      utterance.pitch = 1.0;
+      const voice = cachedSpanishVoice || pickBestSpanishVoice();
       if (voice) utterance.voice = voice;
       window.speechSynthesis.speak(utterance);
     } catch {}
