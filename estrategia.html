@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=2026.6" />
+  <link rel="stylesheet" href="./styles.css?v=2026.7" />
 </head>
 
 <body data-page="estrategia">
@@ -391,7 +391,7 @@
               Modo Guiado (Opciones A / B / C)
             </button>
             <button type="button" class="pitch-tab sim-mode-btn english-tab" data-sim-mode="ai" aria-pressed="false">
-              Entrevista Libre con IA (Google Gemini)
+              Entrevista con IA (Voz y Texto)
             </button>
           </div>
 
@@ -405,7 +405,33 @@
                     <small id="sim-step-label">Pregunta 1 de 3 · Evaluación por competencias</small>
                   </div>
                 </div>
-                <div class="sim-progress-dots" id="sim-progress-dots" aria-hidden="true"></div>
+                <div class="sim-topbar-right">
+                  <button
+                    type="button"
+                    class="sim-voice-btn"
+                    id="sim-ai-voice-toggle"
+                    hidden
+                    aria-pressed="true"
+                    title="Activar o silenciar voz del entrevistador IA"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                    <span id="sim-ai-voice-label">Voz IA</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="sim-voice-btn"
+                    id="sim-ai-replay-voice-btn"
+                    hidden
+                    title="Escuchar de nuevo la pregunta"
+                  >
+                    Repetir
+                  </button>
+                  <div class="sim-progress-dots" id="sim-progress-dots" aria-hidden="true"></div>
+                </div>
               </div>
 
               <div class="sim-transcript" id="sim-transcript" role="log" aria-live="polite"></div>
@@ -434,7 +460,7 @@
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
                         <line x1="12" x2="12" y1="19" y2="22" />
                       </svg>
-                      <span id="sim-ai-mic-label">Dictar por voz</span>
+                      <span id="sim-ai-mic-label">Hablar (micrófono)</span>
                     </button>
                     <small class="sim-ai-counter" id="sim-ai-counter">0 / 1200</small>
                   </div>
@@ -663,7 +689,7 @@
 
   <script src="./layout.js?v=2026.4" defer></script>
   <script src="./script.js?v=2026.5" defer></script>
-  <script src="./kit.js?v=2026.6" defer></script>
+  <script src="./kit.js?v=2026.7" defer></script>
 </body>
 
 </html>

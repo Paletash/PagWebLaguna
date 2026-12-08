@@ -3170,8 +3170,13 @@
   const simAiPrivacyNote = document.getElementById("sim-ai-privacy-note");
   const simAiMicBtn = document.getElementById("sim-ai-mic-btn");
   const simAiMicLabel = document.getElementById("sim-ai-mic-label");
+  const simAiVoiceToggle = document.getElementById("sim-ai-voice-toggle");
+  const simAiVoiceLabel = document.getElementById("sim-ai-voice-label");
+  const simAiReplayVoiceBtn = document.getElementById("sim-ai-replay-voice-btn");
 
   let simMode = "guided"; // guided | ai
+  const supportsSpeechSynthesis = "speechSynthesis" in window;
+  let simVoiceEnabled = true;
 
   let simState = {
     step: 0,
@@ -3194,6 +3199,69 @@
   let activeSpeechRec = null;
   let isRecordingSpeech = false;
 
+  function stopRecruiterVoice() {
+    if (!supportsSpeechSynthesis) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
+
+  function getBestSpanishVoice() {
+    if (!supportsSpeechSynthesis) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const esVoices = voices.filter((v) => String(v.lang || "").toLowerCase().startsWith("es"));
+    if (!esVoices.length) return null;
+
+    const scoreVoice = (v) => {
+      const lang = String(v.lang || "").toLowerCase();
+      const name = String(v.name || "").toLowerCase();
+      let score = 0;
+      if (lang === "es-mx") score += 40;
+      else if (lang === "es-us" || lang === "es-419") score += 25;
+      else if (lang.startsWith("es-")) score += 10;
+      if (/natural|google|microsoft/.test(name)) score += 15;
+      return score;
+    };
+
+    return esVoices.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a))[0];
+  }
+
+  function speakRecruiterText(text, force = false) {
+    if (!supportsSpeechSynthesis || !text || (!simVoiceEnabled && !force)) return;
+    stopRecruiterVoice();
+    try {
+      const utterance = new SpeechSynthesisUtterance(String(text));
+      utterance.lang = "es-MX";
+      utterance.rate = 1.02;
+      const voice = getBestSpanishVoice();
+      if (voice) utterance.voice = voice;
+      window.speechSynthesis.speak(utterance);
+    } catch {}
+  }
+
+  function getLatestRecruiterSpokenText() {
+    if (simAiState.finished && simAiState.finalVerdict) {
+      return simAiState.finalVerdict;
+    }
+    const lastQuestion = [...simAiState.history].reverse().find((e) => e.type === "question");
+    return lastQuestion?.text || "";
+  }
+
+  function syncVoiceControlsUI() {
+    const visible = simMode === "ai" && supportsSpeechSynthesis;
+    if (simAiVoiceToggle) {
+      simAiVoiceToggle.hidden = !visible;
+      simAiVoiceToggle.classList.toggle("muted", !simVoiceEnabled);
+      simAiVoiceToggle.setAttribute("aria-pressed", String(simVoiceEnabled));
+    }
+    if (simAiVoiceLabel) {
+      simAiVoiceLabel.textContent = simVoiceEnabled ? "Voz IA" : "Silenciada";
+    }
+    if (simAiReplayVoiceBtn) {
+      simAiReplayVoiceBtn.hidden = !visible;
+    }
+  }
+
   function stopSpeechRecognition() {
     if (activeSpeechRec && isRecordingSpeech) {
       try {
@@ -3205,7 +3273,7 @@
       simAiMicBtn.classList.remove("recording");
       simAiMicBtn.setAttribute("aria-pressed", "false");
     }
-    if (simAiMicLabel) simAiMicLabel.textContent = "Dictar por voz";
+    if (simAiMicLabel) simAiMicLabel.textContent = "Hablar (micrófono)";
   }
 
   function updateSimAiCounter() {
@@ -3301,6 +3369,7 @@
     }
 
     if (simAiPrivacyNote) simAiPrivacyNote.hidden = !isAi;
+    syncVoiceControlsUI();
 
     // Construir transcripción de la entrevista (escapada contra XSS)
     const itemsHtml = currentHistory
@@ -3385,6 +3454,7 @@
 
   function resetInterviewSimulator() {
     stopSpeechRecognition();
+    stopRecruiterVoice();
     setSimAiStatus("");
     const scenario = INTERVIEW_SCENARIOS[activeSectorId];
     if (!scenario) return;
@@ -3414,11 +3484,15 @@
     }
 
     renderInterviewSimulator();
+    if (simMode === "ai") {
+      speakRecruiterText(getLatestRecruiterSpokenText());
+    }
   }
 
   function switchSimMode(nextMode) {
     if (nextMode !== "guided" && nextMode !== "ai") return;
     stopSpeechRecognition();
+    stopRecruiterVoice();
     simMode = nextMode;
     simModeButtons.forEach((btn) => {
       const active = btn.dataset.simMode === nextMode;
@@ -3428,9 +3502,25 @@
     setSimAiStatus("");
     renderInterviewSimulator();
     if (nextMode === "ai" && !simAiState.finished) {
+      speakRecruiterText(getLatestRecruiterSpokenText());
       simAiInput?.focus();
     }
   }
+
+  simAiVoiceToggle?.addEventListener("click", () => {
+    simVoiceEnabled = !simVoiceEnabled;
+    if (!simVoiceEnabled) {
+      stopRecruiterVoice();
+    } else if (simMode === "ai") {
+      speakRecruiterText(getLatestRecruiterSpokenText());
+    }
+    syncVoiceControlsUI();
+  });
+
+  simAiReplayVoiceBtn?.addEventListener("click", () => {
+    const text = getLatestRecruiterSpokenText();
+    if (text) speakRecruiterText(text, true);
+  });
 
   simModeButtons.forEach((btn) => {
     btn.addEventListener("click", () => switchSimMode(btn.dataset.simMode));
@@ -3444,7 +3534,7 @@
     }
   });
 
-  // Dictado por voz nativo del navegador (Chrome / Edge, costo $0)
+  // Dictado por voz nativo del navegador con transcripción en vivo (Chrome / Edge, costo $0)
   const SpeechRecCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SpeechRecCtor && simAiMicBtn) {
     simAiMicBtn.hidden = false;
@@ -3455,25 +3545,37 @@
         return;
       }
 
+      stopRecruiterVoice();
+      const speechBaseText = simAiInput ? simAiInput.value.trim() : "";
+
       try {
         const rec = new SpeechRecCtor();
         rec.lang = "es-MX";
-        rec.interimResults = false;
-        rec.continuous = false;
+        rec.interimResults = true;
+        rec.continuous = true;
         activeSpeechRec = rec;
         isRecordingSpeech = true;
         simAiMicBtn.classList.add("recording");
         simAiMicBtn.setAttribute("aria-pressed", "true");
-        if (simAiMicLabel) simAiMicLabel.textContent = "Escuchando...";
+        if (simAiMicLabel) simAiMicLabel.textContent = "Detener micrófono";
 
         rec.onresult = (evt) => {
-          const spoken = Array.from(evt.results)
-            .map((r) => r[0]?.transcript || "")
-            .join(" ")
-            .trim();
-          if (spoken && simAiInput) {
-            const sep = simAiInput.value.trim() ? " " : "";
-            simAiInput.value = `${simAiInput.value}${sep}${spoken}`.slice(0, 1200);
+          let finalTranscript = "";
+          let interimTranscript = "";
+          for (let i = 0; i < evt.results.length; i++) {
+            const chunk = evt.results[i][0]?.transcript || "";
+            if (evt.results[i].isFinal) {
+              finalTranscript += `${chunk} `;
+            } else {
+              interimTranscript += chunk;
+            }
+          }
+          const combined = `${finalTranscript}${interimTranscript}`.trim();
+          if (simAiInput) {
+            const full = speechBaseText && combined
+              ? `${speechBaseText} ${combined}`
+              : combined || speechBaseText;
+            simAiInput.value = full.slice(0, 1200);
             updateSimAiCounter();
           }
         };
@@ -3582,12 +3684,14 @@
       if (data.finished || nextTurn >= simAiState.totalTurns) {
         simAiState.finished = true;
         simAiState.finalVerdict = data.final_verdict || "";
+        speakRecruiterText(simAiState.finalVerdict);
       } else {
         simAiState.history.push({
           type: "question",
           topic: data.next_topic || "Pregunta de seguimiento",
           text: data.next_question,
         });
+        speakRecruiterText(data.next_question);
       }
     } catch (err) {
       // Restaura la respuesta en el campo para no perderla y retira el turno fallido
