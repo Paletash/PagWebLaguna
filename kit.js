@@ -3173,10 +3173,81 @@
   const simAiVoiceToggle = document.getElementById("sim-ai-voice-toggle");
   const simAiVoiceLabel = document.getElementById("sim-ai-voice-label");
   const simAiReplayVoiceBtn = document.getElementById("sim-ai-replay-voice-btn");
+  const simAiQuotaPill = document.getElementById("sim-ai-quota-pill");
+  const simAiAccessBox = document.getElementById("sim-ai-access-box");
+  const simAiAccessCodeInput = document.getElementById("sim-ai-access-code");
+  const simAiAccessSaveBtn = document.getElementById("sim-ai-access-save");
+
+  const SIM_AI_MAX_CHARS = 600;
+  const SIM_AI_MAX_DAILY_TURNS = 6; // 2 entrevistas completas por dispositivo cada 24h
+  const SIM_AI_COOLDOWN_MS = 5000;
+  const SIM_CLIENT_ID_KEY = "old_lnd_sim_cid";
+  const SIM_USAGE_KEY = "old_lnd_sim_ai_usage";
+  const SIM_ACCESS_CODE_KEY = "old_lnd_sim_access_code";
 
   let simMode = "guided"; // guided | ai
   const supportsSpeechSynthesis = "speechSynthesis" in window;
   let simVoiceEnabled = true;
+  let simLastAiCallAt = 0;
+
+  function getOrCreateSimClientId() {
+    try {
+      let cid = window.localStorage?.getItem(SIM_CLIENT_ID_KEY);
+      if (!cid) {
+        cid = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage?.setItem(SIM_CLIENT_ID_KEY, cid);
+      }
+      return cid;
+    } catch {
+      return `c_${Date.now().toString(36)}`;
+    }
+  }
+
+  function readLocalAiUsage() {
+    try {
+      const raw = window.localStorage?.getItem(SIM_USAGE_KEY);
+      if (!raw) return { day: new Date().toISOString().slice(0, 10), count: 0 };
+      const parsed = JSON.parse(raw);
+      const today = new Date().toISOString().slice(0, 10);
+      if (parsed.day !== today) return { day: today, count: 0 };
+      return { day: today, count: Number(parsed.count) || 0 };
+    } catch {
+      return { day: new Date().toISOString().slice(0, 10), count: 0 };
+    }
+  }
+
+  function writeLocalAiUsage(count) {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      window.localStorage?.setItem(SIM_USAGE_KEY, JSON.stringify({ day: today, count }));
+    } catch {}
+  }
+
+  function updateSimAiQuotaUI(remainingOverride = null) {
+    if (!simAiQuotaPill) return;
+    const usage = readLocalAiUsage();
+    const remaining =
+      typeof remainingOverride === "number"
+        ? Math.max(0, remainingOverride)
+        : Math.max(0, SIM_AI_MAX_DAILY_TURNS - usage.count);
+    simAiQuotaPill.textContent = `Turnos IA hoy: ${remaining} / ${SIM_AI_MAX_DAILY_TURNS}`;
+    simAiQuotaPill.classList.toggle("quota-empty", remaining === 0);
+  }
+
+  function readSavedAccessCode() {
+    try {
+      return window.sessionStorage?.getItem(SIM_ACCESS_CODE_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function saveAccessCode(code) {
+    try {
+      if (code) window.sessionStorage?.setItem(SIM_ACCESS_CODE_KEY, code);
+      else window.sessionStorage?.removeItem(SIM_ACCESS_CODE_KEY);
+    } catch {}
+  }
 
   let simState = {
     step: 0,
@@ -3300,7 +3371,7 @@
 
   function updateSimAiCounter() {
     if (!simAiCounter || !simAiInput) return;
-    simAiCounter.textContent = `${simAiInput.value.length} / 1200`;
+    simAiCounter.textContent = `${simAiInput.value.length} / ${SIM_AI_MAX_CHARS}`;
   }
 
   function setSimAiStatus(message, showSwitchToGuided = false) {
@@ -3392,6 +3463,7 @@
 
     if (simAiPrivacyNote) simAiPrivacyNote.hidden = !isAi;
     syncVoiceControlsUI();
+    updateSimAiQuotaUI();
 
     // Construir transcripción de la entrevista (escapada contra XSS)
     const itemsHtml = currentHistory
@@ -3597,7 +3669,7 @@
             const full = speechBaseText && combined
               ? `${speechBaseText} ${combined}`
               : combined || speechBaseText;
-            simAiInput.value = full.slice(0, 1200);
+            simAiInput.value = full.slice(0, SIM_AI_MAX_CHARS);
             updateSimAiCounter();
           }
         };
@@ -3618,6 +3690,20 @@
     });
   }
 
+  simAiAccessSaveBtn?.addEventListener("click", () => {
+    const code = simAiAccessCodeInput?.value.trim() || "";
+    if (!code) {
+      setSimAiStatus("Escribe el código de acceso proporcionado en la conferencia.");
+      simAiAccessCodeInput?.focus();
+      return;
+    }
+    saveAccessCode(code);
+    if (simAiAccessBox) simAiAccessBox.hidden = true;
+    setSimAiStatus("");
+    showToast("Código de acceso guardado. Ya puedes evaluar tu respuesta.");
+    simAiInput?.focus();
+  });
+
   simAiComposer?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (simMode !== "ai" || simAiState.loading || simAiState.finished) return;
@@ -3625,8 +3711,8 @@
     setSimAiStatus("");
 
     const answer = simAiInput?.value.trim() || "";
-    if (answer.length < 4) {
-      setSimAiStatus("Escribe al menos una frase breve para que el entrevistador IA pueda evaluarte.");
+    if (answer.length < 8) {
+      setSimAiStatus("Escribe una frase un poco más completa (mínimo 8 caracteres) para evaluarte.");
       simAiInput?.focus();
       return;
     }
@@ -3634,6 +3720,25 @@
     if (window.location.protocol === "file:") {
       setSimAiStatus(
         "El Modo IA requiere ejecutarse sobre Cloudflare Pages (Preview o dominio publicado) para proteger tu API Key de Google Gemini.",
+        true
+      );
+      return;
+    }
+
+    // Control de enfriamiento local (5 segundos entre turnos)
+    const elapsed = Date.now() - simLastAiCallAt;
+    if (simLastAiCallAt && elapsed < SIM_AI_COOLDOWN_MS) {
+      const waitSec = Math.ceil((SIM_AI_COOLDOWN_MS - elapsed) / 1000);
+      setSimAiStatus(`Espera ${waitSec} segundo(s) antes de enviar la siguiente respuesta.`);
+      return;
+    }
+
+    // Límite local de 2 entrevistas completas (6 turnos) por día por dispositivo
+    const localUsage = readLocalAiUsage();
+    if (localUsage.count >= SIM_AI_MAX_DAILY_TURNS) {
+      updateSimAiQuotaUI(0);
+      setSimAiStatus(
+        "Alcanzaste el límite de 2 entrevistas completas con IA por hoy (6 turnos) para cuidar la capa gratuita. Puedes seguir practicando sin límite en el Modo Guiado.",
         true
       );
       return;
@@ -3649,6 +3754,7 @@
 
     simAiState.history.push({ type: "answer", text: answer });
     simAiState.loading = true;
+    simLastAiCallAt = Date.now();
     if (simAiInput) {
       simAiInput.value = "";
       updateSimAiCounter();
@@ -3664,11 +3770,21 @@
           turn: nextTurn,
           history: apiHistory,
           answer,
+          clientId: getOrCreateSimClientId(),
+          accessCode: readSavedAccessCode() || simAiAccessCodeInput?.value.trim() || "",
         }),
       });
 
       const data = await response.json().catch(() => null);
       if (!response.ok || !data) {
+        if (data?.code === "ACCESS_CODE_REQUIRED" && simAiAccessBox) {
+          simAiAccessBox.hidden = false;
+          simAiAccessCodeInput?.focus();
+        }
+        if (data?.code === "CLIENT_DAILY_LIMIT") {
+          writeLocalAiUsage(SIM_AI_MAX_DAILY_TURNS);
+          updateSimAiQuotaUI(0);
+        }
         throw {
           status: response.status,
           code: data?.code || "ERROR",
@@ -3677,6 +3793,13 @@
             "No se pudo conectar con Google Gemini en este momento. Puedes continuar en Modo Guiado.",
         };
       }
+
+      // Incrementar uso diario local al completarse exitosamente un turno IA
+      const nextCount = localUsage.count + 1;
+      writeLocalAiUsage(nextCount);
+      updateSimAiQuotaUI(
+        typeof data.remaining_turns === "number" ? data.remaining_turns : SIM_AI_MAX_DAILY_TURNS - nextCount
+      );
 
       const labelMap = {
         especialista: "Feedback Gemini · Nivel Especialista",
@@ -3725,7 +3848,8 @@
       const msg =
         err?.message ||
         "No fue posible contactar con /api/interview. Verifica la conexión o usa el Modo Guiado.";
-      setSimAiStatus(msg, true);
+      const showGuidedFallback = err?.code !== "INJECTION_BLOCKED" && err?.code !== "ACCESS_CODE_REQUIRED";
+      setSimAiStatus(msg, showGuidedFallback);
     } finally {
       simAiState.loading = false;
       renderInterviewSimulator();

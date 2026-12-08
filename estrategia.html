@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=2026.7" />
+  <link rel="stylesheet" href="./styles.css?v=2026.8" />
 </head>
 
 <body data-page="estrategia">
@@ -438,11 +438,26 @@
               <div class="sim-choices" id="sim-choices" aria-label="Opciones de respuesta para la entrevista"></div>
 
               <form class="sim-ai-composer" id="sim-ai-composer" hidden novalidate>
+                <div class="sim-ai-access-box" id="sim-ai-access-box" hidden>
+                  <label for="sim-ai-access-code">Código de acceso de la conferencia:</label>
+                  <div class="sim-ai-access-row">
+                    <input
+                      id="sim-ai-access-code"
+                      type="text"
+                      maxlength="40"
+                      autocomplete="off"
+                      placeholder="Ej. LND2026"
+                    />
+                    <button type="button" class="mini-action-btn" id="sim-ai-access-save">
+                      Guardar código
+                    </button>
+                  </div>
+                </div>
                 <label class="skip-link" for="sim-ai-input">Escribe o dicta tu respuesta para el entrevistador IA</label>
                 <textarea
                   id="sim-ai-input"
                   rows="3"
-                  maxlength="1200"
+                  maxlength="600"
                   placeholder="Responde como en una entrevista real (usa verbos de acción, herramientas del sector y métricas medibles)..."
                 ></textarea>
                 <div class="sim-ai-footer">
@@ -462,7 +477,8 @@
                       </svg>
                       <span id="sim-ai-mic-label">Hablar (micrófono)</span>
                     </button>
-                    <small class="sim-ai-counter" id="sim-ai-counter">0 / 1200</small>
+                    <small class="sim-ai-counter" id="sim-ai-counter">0 / 600</small>
+                    <small class="sim-ai-quota-pill" id="sim-ai-quota-pill">Turnos IA hoy: 6 / 6</small>
                   </div>
                   <button type="submit" class="button button-primary" id="sim-ai-send-btn">
                     Evaluar respuesta
@@ -689,7 +705,7 @@
 
   <script src="./layout.js?v=2026.4" defer></script>
   <script src="./script.js?v=2026.5" defer></script>
-  <script src="./kit.js?v=2026.8" defer></script>
+  <script src="./kit.js?v=2026.9" defer></script>
 </body>
 
 </html>

@@ -4912,6 +4912,59 @@ button {
   font-weight: 600;
 }
 
+.sim-ai-quota-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--brand);
+  background: rgba(117, 9, 70, 0.08);
+  border: 1px solid rgba(117, 9, 70, 0.2);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sim-ai-quota-pill.quota-empty {
+  color: #991b3f;
+  background: #fff1f5;
+  border-color: #fecdd3;
+}
+
+.sim-ai-access-box {
+  background: var(--surface);
+  border: 1px solid rgba(117, 9, 70, 0.25);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.sim-ai-access-box[hidden] {
+  display: none;
+}
+
+.sim-ai-access-box label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.sim-ai-access-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sim-ai-access-row input {
+  flex: 1;
+  min-width: 150px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  background: var(--white);
+  color: var(--ink);
+}
+
 .sim-mic-btn.recording {
   background: #fff1f5;
   color: #991b3f;
