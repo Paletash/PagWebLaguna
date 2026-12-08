@@ -6,7 +6,7 @@
  * Variable de entorno requerida en Cloudflare Pages (Settings -> Variables and Secrets):
  *   GEMINI_API_KEY = <tu clave gratuita de https://aistudio.google.com/apikey>
  * Variable opcional:
- *   GEMINI_MODEL = gemini-2.5-flash-lite (o gemini-2.5-flash)
+ *   GEMINI_MODEL = gemini-3.5-flash-lite (o gemini-3.8-flash)
  */
 
 const SECTOR_PROFILES = {
@@ -291,12 +291,13 @@ export async function onRequestPost(context) {
   const systemInstruction = buildSystemInstruction(sector, turn, totalTurns);
   const userPrompt = buildUserPrompt(safeHistory, answer, turn, totalTurns);
 
-  // 4. Intentar primero el modelo más rápido y generoso en capa gratuita, con fallback automático
+  // 4. Intentar primero el modelo vigente más rápido y generoso en capa gratuita, con fallback automático
   const candidateModels = Array.from(
     new Set([
       (env?.GEMINI_MODEL || "").trim(),
-      "gemini-2.5-flash-lite",
-      "gemini-2.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
     ].filter(Boolean))
   );
 
