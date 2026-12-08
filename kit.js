@@ -3272,28 +3272,81 @@
   let activeUtterance = null;
   let speakDelayTimer = null;
 
+  // Motor principal de voz neural humana (Google Gemini TTS -> audio/wav en <audio>)
+  const SILENT_WAV_DATA_URI =
+    "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+  const recruiterAudio = typeof Audio !== "undefined" ? new Audio() : null;
+  if (recruiterAudio) {
+    recruiterAudio.preload = "auto";
+    recruiterAudio.playsInline = true;
+  }
+  const ttsAudioCache = new Map();
+  let ttsAbortController = null;
+  let ttsSpeakSeq = 0;
+  let simVoiceBusyLabel = "";
+
   function stopRecruiterVoice() {
-    if (!supportsSpeechSynthesis) return;
+    ttsSpeakSeq += 1;
+    simVoiceBusyLabel = "";
+    if (ttsAbortController) {
+      try {
+        ttsAbortController.abort();
+      } catch {}
+      ttsAbortController = null;
+    }
+    if (recruiterAudio) {
+      try {
+        recruiterAudio.pause();
+        recruiterAudio.currentTime = 0;
+      } catch {}
+    }
     if (speakDelayTimer) {
       window.clearTimeout(speakDelayTimer);
       speakDelayTimer = null;
     }
     activeUtterance = null;
-    try {
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {}
+    if (supportsSpeechSynthesis) {
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {}
+    }
+    syncVoiceControlsUI();
   }
 
   function unlockSpeechForMobile() {
-    if (!supportsSpeechSynthesis || !simVoiceEnabled) return;
-    try {
-      const u = new SpeechSynthesisUtterance(" ");
-      u.lang = "es-MX";
-      u.volume = 0;
-      window.speechSynthesis.speak(u);
-    } catch {}
+    if (!simVoiceEnabled) return;
+    // Desbloquear elemento <audio> en iOS Safari / Android dentro del gesto síncrono del usuario
+    if (recruiterAudio) {
+      try {
+        const prevSrc = recruiterAudio.src;
+        if (!prevSrc || recruiterAudio.paused) {
+          recruiterAudio.src = SILENT_WAV_DATA_URI;
+          recruiterAudio.muted = true;
+          const p = recruiterAudio.play();
+          if (p && typeof p.then === "function") {
+            p.then(() => {
+              recruiterAudio.pause();
+              recruiterAudio.muted = false;
+            }).catch(() => {
+              recruiterAudio.muted = false;
+            });
+          } else {
+            recruiterAudio.muted = false;
+          }
+        }
+      } catch {}
+    }
+    // También desbloquear speechSynthesis por si se usa el respaldo local
+    if (supportsSpeechSynthesis) {
+      try {
+        const u = new SpeechSynthesisUtterance(" ");
+        u.lang = "es-MX";
+        u.volume = 0;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
   }
 
   let cachedSpanishVoice = null;
@@ -3311,18 +3364,15 @@
       const name = String(v.name || "").toLowerCase();
       let score = 0;
 
-      // Máxima prioridad a voces neuronales/online y voces mejoradas de iOS/Edge/Chrome
       if (/natural|online|enhanced|premium|siri/.test(name)) score += 120;
       if (/dalia|jorge|paulina|paloma|monica|juan/.test(name)) score += 50;
       if (/google/.test(name)) score += 90;
       if (!v.localService) score += 35;
 
-      // Preferencia de acento
       if (lang === "es-mx") score += 40;
       else if (lang === "es-us" || lang === "es-419") score += 25;
       else if (lang.startsWith("es-")) score += 10;
 
-      // Penalizar voces SAPI clásicas robóticas si existe alternativa online/natural
       if (/sabina|raul|helena|pablo|desktop/.test(name) && !/natural|online/.test(name)) {
         score -= 40;
       }
@@ -3339,8 +3389,8 @@
     window.speechSynthesis.addEventListener?.("voiceschanged", pickBestSpanishVoice);
   }
 
-  function speakRecruiterText(text, force = false) {
-    if (!supportsSpeechSynthesis || !text || (!simVoiceEnabled && !force)) return;
+  function speakWithBrowserFallback(text) {
+    if (!supportsSpeechSynthesis || !text) return;
     const synth = window.speechSynthesis;
     const wasBusy = Boolean(synth.speaking || synth.pending);
 
@@ -3368,7 +3418,9 @@
     };
 
     if (wasBusy) {
-      stopRecruiterVoice();
+      try {
+        synth.cancel();
+      } catch {}
       speakDelayTimer = window.setTimeout(() => {
         speakDelayTimer = null;
         runSpeak();
@@ -3376,6 +3428,115 @@
     } else {
       runSpeak();
     }
+  }
+
+  async function playAudioBlobUrl(blobUrl, seqId) {
+    if (!recruiterAudio || seqId !== ttsSpeakSeq) return false;
+    return new Promise((resolve) => {
+      recruiterAudio.muted = false;
+      recruiterAudio.src = blobUrl;
+      recruiterAudio.onended = () => {
+        if (seqId === ttsSpeakSeq) {
+          simVoiceBusyLabel = "";
+          syncVoiceControlsUI();
+        }
+        resolve(true);
+      };
+      recruiterAudio.onerror = () => {
+        if (seqId === ttsSpeakSeq) {
+          simVoiceBusyLabel = "";
+          syncVoiceControlsUI();
+        }
+        resolve(false);
+      };
+      const playPromise = recruiterAudio.play();
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise
+          .then(() => {
+            if (seqId === ttsSpeakSeq) {
+              simVoiceBusyLabel = "Hablando...";
+              syncVoiceControlsUI();
+            }
+          })
+          .catch(() => {
+            if (seqId === ttsSpeakSeq) {
+              simVoiceBusyLabel = "";
+              syncVoiceControlsUI();
+            }
+            resolve(false);
+          });
+      }
+    });
+  }
+
+  async function speakRecruiterText(text, force = false) {
+    const cleanText = String(text || "").replace(/\s+/g, " ").trim().slice(0, 440);
+    if (!cleanText || (!simVoiceEnabled && !force)) return;
+
+    stopRecruiterVoice();
+    const mySeq = ttsSpeakSeq;
+
+    // 1. Si ya tenemos este audio neural en caché local del navegador, suena al instante (0 ms, 0 cuota)
+    if (recruiterAudio && ttsAudioCache.has(cleanText)) {
+      const played = await playAudioBlobUrl(ttsAudioCache.get(cleanText), mySeq);
+      if (played || mySeq !== ttsSpeakSeq) return;
+    }
+
+    // 2. En entornos web (Cloudflare Pages), solicitar voz neural humana a Gemini TTS (/api/tts)
+    if (recruiterAudio && window.location.protocol !== "file:") {
+      simVoiceBusyLabel = "Cargando voz...";
+      syncVoiceControlsUI();
+
+      const controller = new AbortController();
+      ttsAbortController = controller;
+
+      try {
+        const response = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            text: cleanText,
+            clientId: getOrCreateSimClientId(),
+            accessCode: readSavedAccessCode() || simAiAccessCodeInput?.value.trim() || "",
+          }),
+        });
+
+        if (mySeq !== ttsSpeakSeq) return;
+
+        if (response.ok) {
+          const ct = response.headers.get("content-type") || "";
+          if (ct.startsWith("audio/")) {
+            const blob = await response.blob();
+            if (mySeq !== ttsSpeakSeq) return;
+            const blobUrl = URL.createObjectURL(blob);
+            if (ttsAudioCache.size > 18) {
+              const firstKey = ttsAudioCache.keys().next().value;
+              if (firstKey) {
+                URL.revokeObjectURL(ttsAudioCache.get(firstKey));
+                ttsAudioCache.delete(firstKey);
+              }
+            }
+            ttsAudioCache.set(cleanText, blobUrl);
+            const played = await playAudioBlobUrl(blobUrl, mySeq);
+            if (played || mySeq !== ttsSpeakSeq) return;
+          }
+        }
+      } catch {
+        // Silencioso: cae al respaldo local si abortó o se saturó la cuota TTS
+      } finally {
+        if (ttsAbortController === controller) ttsAbortController = null;
+        if (mySeq === ttsSpeakSeq && simVoiceBusyLabel === "Cargando voz...") {
+          simVoiceBusyLabel = "";
+          syncVoiceControlsUI();
+        }
+      }
+    }
+
+    if (mySeq !== ttsSpeakSeq) return;
+
+    // 3. Fallback automático a la voz del navegador si Gemini TTS alcanzó límite temporal
+    speakWithBrowserFallback(cleanText);
   }
 
   function getLatestRecruiterSpokenText() {
@@ -3387,14 +3548,16 @@
   }
 
   function syncVoiceControlsUI() {
-    const visible = simMode === "ai" && supportsSpeechSynthesis;
+    const visible = simMode === "ai" && (Boolean(recruiterAudio) || supportsSpeechSynthesis);
     if (simAiVoiceToggle) {
       simAiVoiceToggle.hidden = !visible;
       simAiVoiceToggle.classList.toggle("muted", !simVoiceEnabled);
       simAiVoiceToggle.setAttribute("aria-pressed", String(simVoiceEnabled));
     }
     if (simAiVoiceLabel) {
-      simAiVoiceLabel.textContent = simVoiceEnabled ? "Voz IA" : "Silenciada";
+      simAiVoiceLabel.textContent = !simVoiceEnabled
+        ? "Silenciada"
+        : simVoiceBusyLabel || "Voz IA";
     }
     if (simAiReplayVoiceBtn) {
       simAiReplayVoiceBtn.hidden = !visible;
@@ -3642,6 +3805,7 @@
     setSimAiStatus("");
     renderInterviewSimulator();
     if (nextMode === "ai" && !simAiState.finished) {
+      unlockSpeechForMobile();
       speakRecruiterText(getLatestRecruiterSpokenText());
       simAiInput?.focus();
     }
@@ -3652,6 +3816,7 @@
     if (!simVoiceEnabled) {
       stopRecruiterVoice();
     } else if (simMode === "ai") {
+      unlockSpeechForMobile();
       speakRecruiterText(getLatestRecruiterSpokenText());
     }
     syncVoiceControlsUI();
@@ -3659,7 +3824,10 @@
 
   simAiReplayVoiceBtn?.addEventListener("click", () => {
     const text = getLatestRecruiterSpokenText();
-    if (text) speakRecruiterText(text, true);
+    if (text) {
+      unlockSpeechForMobile();
+      speakRecruiterText(text, true);
+    }
   });
 
   simModeButtons.forEach((btn) => {
