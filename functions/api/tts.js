@@ -133,13 +133,11 @@ async function callGeminiTts({ apiKey, model, voiceName, text }) {
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const prompt = `Lee exactamente el siguiente texto en español de México con tono profesional, cálido y natural de entrevistador laboral, sin agregar saludos ni comentarios extra:\n\n${text}`;
-
   const payload = {
     contents: [
       {
         role: "user",
-        parts: [{ text: prompt }],
+        parts: [{ text }],
       },
     ],
     generationConfig: {
@@ -221,7 +219,7 @@ export async function onRequestPost(context) {
 
   // 1. Revisar caché gratuita de Cloudflare Edge por hash de texto + voz (0 llamadas a Gemini si ya existe)
   const textHash = await sha256Hex(`${voiceName}::${text}`);
-  const audioCacheUrl = `https://tts-audio.old-lnd.internal/v1/${textHash}.wav`;
+  const audioCacheUrl = `https://tts-audio.old-lnd.internal/v2/${textHash}.wav`;
   try {
     if (typeof caches !== "undefined" && caches.default) {
       const cachedAudio = await caches.default.match(audioCacheUrl);
